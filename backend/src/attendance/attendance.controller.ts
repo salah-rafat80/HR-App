@@ -12,6 +12,7 @@ import {
 import { Request } from 'express';
 import { AttendanceService } from './attendance.service';
 import { ClockInDto } from './dto/clock-in.dto';
+import { ClockOutDto } from './dto/clock-out.dto';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 
 interface AuthenticatedRequest extends Request {
@@ -59,9 +60,11 @@ export class AttendanceController {
     return this.attendanceService.clockIn(req.user.userId, data);
   }
 
+  // P0-6: clock-out now requires the same location payload as clock-in
+  // (same geofence + staleness checks server-side).
   @Post('clock-out')
-  clockOut(@Req() req: AuthenticatedRequest) {
-    return this.attendanceService.clockOut(req.user.userId);
+  clockOut(@Req() req: AuthenticatedRequest, @Body() data: ClockOutDto) {
+    return this.attendanceService.clockOut(req.user.userId, data);
   }
 
   @Get('history')
@@ -74,13 +77,6 @@ export class AttendanceController {
     return this.attendanceService.getShift(req.user.userId);
   }
 
-  @Post('break/start')
-  startBreak(@Req() req: AuthenticatedRequest) {
-    return this.attendanceService.startBreak(req.user.userId);
-  }
-
-  @Post('break/end')
-  endBreak(@Req() req: AuthenticatedRequest) {
-    return this.attendanceService.endBreak(req.user.userId);
-  }
+  // P0-6 break endpoints REMOVED: startBreak/endBreak were fake (static
+  // strings, nothing recorded). See AttendanceService + MANIFEST.
 }

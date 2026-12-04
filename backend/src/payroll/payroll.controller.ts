@@ -82,4 +82,13 @@ export class PayrollController {
   async approveRun(@Param('id') id: string) {
     return this.payrollService.approveRun(id);
   }
+
+  // P0-4: explicit paid transition (approved -> paid only). Never marks a
+  // run paid from draft or pendingApproval, and never twice.
+  @Post('runs/:id/mark-paid')
+  @UseGuards(RolesGuard)
+  @Roles(Role.hrAdmin, Role.superAdmin)
+  async markPaid(@Param('id') id: string) {
+    return this.payrollService.markPaid(id);
+  }
 }

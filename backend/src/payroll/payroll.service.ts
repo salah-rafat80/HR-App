@@ -7,6 +7,32 @@ import { PrismaService } from '../prisma/prisma.service';
 import { EventsGateway } from '../events/events/events.gateway';
 import { PayrollStatus, PayslipLineItemType } from '@prisma/client';
 
+/**
+ * P0-4: company-wide standard allowance / deduction schedule. These amounts
+ * are uniform for every employee by company policy — they are NOT
+ * per-employee salary data. Per-employee base salary comes from the
+ * employee's own stored User.baseSalary (see approveRun). A per-employee
+ * allowance/deduction configuration (and a real tax engine) is a follow-up,
+ * not invented here.
+ */
+const STANDARD_ALLOWANCES = [
+  { label: 'housing_allowance', amount: 3000.0 },
+  { label: 'transport_allowance', amount: 1000.0 },
+];
+const STANDARD_DEDUCTIONS = [
+  { label: 'tax_deduction', amount: 500.0 },
+  { label: 'social_insurance', amount: 1200.0 },
+];
+
+/** Roles allowed to receive payroll-run events over the socket. */
+const PAYROLL_AUDIENCE_ROLES = ['hr', 'hrAdmin', 'superAdmin'];
+
+export interface SkippedPayrollEmployee {
+  userId: string;
+  employeeCode: string | null;
+  reason: string;
+}
+
 @Injectable()
 export class PayrollService {
   constructor(
@@ -94,7 +120,12 @@ export class PayrollService {
       },
     });
 
-    this.events.emitEntityUpdated('PayrollRun', 'created', run);
+    this.events.emitEntityUpdatedToRoles(
+      'PayrollRun',
+      'created',
+      PAYROLL_AUDIENCE_ROLES,
+      run,
+    );
     return run;
   }
 
@@ -112,14 +143,35 @@ export class PayrollService {
       data: { status: PayrollStatus.pendingApproval },
     });
 
-    this.events.emitEntityUpdated('PayrollRun', 'updated', updated);
+    this.events.emitEntityUpdatedToRoles(
+      'PayrollRun',
+      'updated',
+      PAYROLL_AUDIENCE_ROLES,
+      updated,
+    );
     return updated;
   }
 
+  /**
+   * P0-4: approve a pending run and generate real payslips.
+   *
+   * - Base salary comes from each employee's own stored User.baseSalary.
+   *   Employees with no stored salary are SKIPPED (listed in
+   *   skippedEmployees) — payroll is refused for them instead of using a
+   *   fake default. The old hardcoded base (12000 for everyone) and the
+   *   hardcoded 5000 "Performance Bonus" notice are deleted; no bonus is
+   *   created because no real bonus data exists.
+   * - Every role gets a payslip (employees, team leads, managers, HR,
+   *   admins) — managers were previously excluded entirely.
+   * - The whole run (all payslips + line items + run totals + status) is
+   *   created inside ONE Prisma $transaction: either every payslip lands
+   *   or none does. Socket events are emitted only after commit.
+   * - State machine: draft -> pendingApproval -> approved -> paid.
+   *   This step moves pendingApproval -> approved only.
+   */
   async approveRun(runId: string) {
     const run = await this.prisma.payrollRun.findUnique({
       where: { id: runId },
-      include: { payslips: true },
     });
     if (!run) throw new NotFoundException('Payroll run not found');
     if (run.status !== PayrollStatus.pendingApproval) {
@@ -128,89 +180,135 @@ export class PayrollService {
       );
     }
 
+    // All active staff, every role — not just role 'employee'.
     const employees = await this.prisma.user.findMany({
-      where: { role: 'employee' },
+      where: { isActive: true },
+      select: { id: true, employeeCode: true, baseSalary: true },
     });
 
-    let totalAmount = 0;
-    const employeeCount = employees.length;
-
-    const baseSalary = 12000.0;
-    const allowancesData = [
-      { label: 'housing_allowance', amount: 3000.0 },
-      { label: 'transport_allowance', amount: 1000.0 },
-    ];
-    const deductionsData = [
-      { label: 'tax_deduction', amount: 500.0 },
-      { label: 'social_insurance', amount: 1200.0 },
-    ];
-
-    const totalAllowances = allowancesData.reduce(
-      (sum, item) => sum + item.amount,
-      0,
-    );
-    const totalDeductions = deductionsData.reduce(
-      (sum, item) => sum + item.amount,
-      0,
-    );
-    const netPay = baseSalary + totalAllowances - totalDeductions;
-
-    for (const employee of employees) {
-      const existingPayslip = await this.prisma.payslip.findFirst({
-        where: { userId: employee.id, payrollRunId: run.id },
-      });
-      if (existingPayslip) continue;
-
-      const payslip = await this.prisma.payslip.create({
-        data: {
+    const skippedEmployees: SkippedPayrollEmployee[] = [];
+    const payable = employees.filter((employee) => {
+      if (employee.baseSalary === null || employee.baseSalary === undefined) {
+        skippedEmployees.push({
           userId: employee.id,
-          monthLabel: run.periodLabel,
-          baseSalary,
-          netPay,
-          payrollRunId: run.id,
-          lineItems: {
-            create: [
-              ...allowancesData.map((item) => ({
-                label: item.label,
-                amount: item.amount,
-                type: PayslipLineItemType.allowance,
-              })),
-              ...deductionsData.map((item) => ({
-                label: item.label,
-                amount: item.amount,
-                type: PayslipLineItemType.deduction,
-              })),
-            ],
+          employeeCode: employee.employeeCode,
+          reason: 'NO_STORED_SALARY',
+        });
+        return false;
+      }
+      return true;
+    });
+
+    const totalAllowances = STANDARD_ALLOWANCES.reduce(
+      (sum, item) => sum + item.amount,
+      0,
+    );
+    const totalDeductions = STANDARD_DEDUCTIONS.reduce(
+      (sum, item) => sum + item.amount,
+      0,
+    );
+
+    const { updated, createdPayslips, totalAmount } =
+      await this.prisma.$transaction(async (tx) => {
+        let total = 0;
+        const created: { userId: string; payslip: unknown }[] = [];
+
+        for (const employee of payable) {
+          const existingPayslip = await tx.payslip.findFirst({
+            where: { userId: employee.id, payrollRunId: run.id },
+          });
+          if (existingPayslip) continue;
+
+          const baseSalary = Number(employee.baseSalary);
+          const netPay = baseSalary + totalAllowances - totalDeductions;
+
+          const payslip = await tx.payslip.create({
+            data: {
+              userId: employee.id,
+              monthLabel: run.periodLabel,
+              baseSalary,
+              netPay,
+              payrollRunId: run.id,
+              lineItems: {
+                create: [
+                  ...STANDARD_ALLOWANCES.map((item) => ({
+                    label: item.label,
+                    amount: item.amount,
+                    type: PayslipLineItemType.allowance,
+                  })),
+                  ...STANDARD_DEDUCTIONS.map((item) => ({
+                    label: item.label,
+                    amount: item.amount,
+                    type: PayslipLineItemType.deduction,
+                  })),
+                ],
+              },
+            },
+            include: { lineItems: true },
+          });
+
+          total += netPay;
+          created.push({ userId: employee.id, payslip });
+        }
+
+        const updatedRun = await tx.payrollRun.update({
+          where: { id: runId },
+          data: {
+            status: PayrollStatus.approved,
+            totalAmount: total,
+            employeeCount: created.length,
           },
-        },
-        include: { lineItems: true },
+        });
+
+        return { updated: updatedRun, createdPayslips: created, totalAmount: total };
       });
 
-      const bonusNotice = await this.prisma.bonusNotice.create({
-        data: {
-          userId: employee.id,
-          monthLabel: run.periodLabel,
-          amount: 5000.0,
-          message: `Performance Bonus Q2`,
-        },
+    // Post-commit only: payslips go to their owner alone, the run update
+    // goes to HR roles only. No global broadcast (P0-2).
+    for (const { userId, payslip } of createdPayslips) {
+      this.events.emitToUser(userId, 'created', {
+        type: 'Payslip',
+        data: payslip,
       });
+    }
+    this.events.emitEntityUpdatedToRoles(
+      'PayrollRun',
+      'updated',
+      PAYROLL_AUDIENCE_ROLES,
+      updated,
+    );
 
-      totalAmount += netPay;
+    return { ...updated, skippedEmployees };
+  }
 
-      this.events.emitEntityUpdated('Payslip', 'created', payslip);
-      this.events.emitEntityUpdated('BonusNotice', 'created', bonusNotice);
+  /**
+   * P0-4: explicit paid transition. Only an approved run can be marked
+   * paid — never directly from draft or pendingApproval, and never twice.
+   * The actual money movement happens outside this system; this records
+   * the state transition.
+   */
+  async markPaid(runId: string) {
+    const run = await this.prisma.payrollRun.findUnique({
+      where: { id: runId },
+    });
+    if (!run) throw new NotFoundException('Payroll run not found');
+    if (run.status !== PayrollStatus.approved) {
+      throw new BadRequestException('Can only mark approved runs as paid');
     }
 
-    const updated = await this.prisma.payrollRun.update({
-      where: { id: runId },
-      data: {
-        status: PayrollStatus.approved,
-        totalAmount: totalAmount > 0 ? totalAmount : run.totalAmount,
-        employeeCount: employeeCount > 0 ? employeeCount : run.employeeCount,
-      },
+    const updated = await this.prisma.$transaction(async (tx) => {
+      return tx.payrollRun.update({
+        where: { id: runId },
+        data: { status: PayrollStatus.paid },
+      });
     });
 
-    this.events.emitEntityUpdated('PayrollRun', 'updated', updated);
+    this.events.emitEntityUpdatedToRoles(
+      'PayrollRun',
+      'updated',
+      PAYROLL_AUDIENCE_ROLES,
+      updated,
+    );
     return updated;
   }
 }
