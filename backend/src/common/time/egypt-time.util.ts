@@ -38,6 +38,27 @@ export function formatEgyptTime(at: Date): string {
   });
 }
 
+/**
+ * P0-6: Egypt wall-clock time of day of an instant, as minutes since
+ * midnight in Africa/Cairo. Used server-side to decide present vs late
+ * against the employee's shift start time. Never derived from a
+ * client-supplied value.
+ */
+export function egyptMinutesOfDay(at: Date): number {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: EGYPT_TIME_ZONE,
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(at);
+  const values = Object.fromEntries(
+    parts
+      .filter((part) => part.type !== 'literal')
+      .map((part) => [part.type, part.value]),
+  );
+  return Number(values.hour) * 60 + Number(values.minute);
+}
+
 function egyptDateParts(at: Date): EgyptDateParts {
   const parts = new Intl.DateTimeFormat('en-US-u-ca-gregory-nu-latn', {
     timeZone: EGYPT_TIME_ZONE,

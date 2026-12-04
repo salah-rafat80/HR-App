@@ -141,14 +141,6 @@ class FakeAttendanceRepository implements AttendanceRepository {
   }) =>
       Future.error(UnsupportedError('Fake session flow is not implemented'));
 
-  @override
-  Future<void> updateTodayMode(AttendanceStatus mode) async {
-    _todayRecord = _todayRecord.copyWith(status: mode);
-  }
-
-  @override
-  Future<void> startBreak() async {}
-
-  @override
-  Future<void> endBreak() async {}
+  // P0-6 (2026-12-04): startBreak/endBreak removed — backend deleted
+  // the break endpoints.
 }

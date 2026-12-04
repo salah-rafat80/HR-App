@@ -9,7 +9,7 @@ import {
 } from '@nestjs/common';
 import { KpiService } from './kpi.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
-import { SubmitSelfAssessmentDto, AssignKpiDto } from './dto/kpi.dto';
+import { SubmitSelfAssessmentDto, AssignKpiDto, RateKpiDto } from './dto/kpi.dto';
 
 @UseGuards(JwtAuthGuard)
 @Controller('kpi')
@@ -38,6 +38,22 @@ export class KpiController {
   @Post(':id/evidence')
   attachEvidence(@Request() req, @Param('id') id: string) {
     return this.kpiService.attachEvidence(req.user.userId, id);
+  }
+
+  // P0-10: manager rating. Only the KPI owner's manager (reporting chain)
+  // or HR may rate; enforced in the service.
+  @Post(':id/manager-rating')
+  rateKpiByManager(
+    @Request() req,
+    @Param('id') id: string,
+    @Body() data: RateKpiDto,
+  ) {
+    return this.kpiService.rateKpiByManager(
+      req.user.userId,
+      req.user.role,
+      id,
+      data.ratingPercent,
+    );
   }
 
   @Get('overall-score')

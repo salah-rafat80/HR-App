@@ -4,6 +4,8 @@ import {
   IsEnum,
   IsOptional,
   IsEmail,
+  IsNumber,
+  Min,
   MinLength,
   Matches,
 } from 'class-validator';
@@ -50,4 +52,12 @@ export class CreateEmployeeDto {
   @IsOptional()
   @IsString()
   managerId?: string;
+
+  // P0-4: the employee's own contracted base salary (monthly). Optional
+  // here — when omitted the employee has no stored salary and payroll
+  // skips them until HR records one.
+  @IsOptional()
+  @IsNumber({}, { message: 'Base salary must be a number' })
+  @Min(0, { message: 'Base salary cannot be negative' })
+  baseSalary?: number;
 }

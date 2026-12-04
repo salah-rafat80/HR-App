@@ -23,21 +23,16 @@ void main() {
     expect(updatedAhmed.stage, CandidateStage.hired);
   });
 
-  test('Check 2: Executive ↔ Payroll live sync', () async {
-    final payrollDS = di.getIt<FakeAdminPayrollDataSource>();
-    final initialRuns = await payrollDS.getPayrollRuns();
-    final initialCount = initialRuns.length;
-    
-    await payrollDS.createRun('July 2026');
-    final updatedRuns = await payrollDS.getPayrollRuns();
-    expect(updatedRuns.length, initialCount + 1);
-  });
-
   test('Check 3: System Config persistence', () async {
     expect(di.getIt.isRegistered<FakeRecruitmentDataSource>(), isTrue);
   });
 
-  test('Check 5: Route guard', () async {
-    expect(di.getIt.isRegistered<FakeAdminPayrollDataSource>(), isTrue);
+  test('Check 5: Fake payroll datasource is NOT in production DI', () async {
+    // P0-7: FakeAdminPayrollDataSource was removed from production DI.
+    // AdminPayrollRepository is served by ApiAdminPayrollRepositoryImpl.
+    // The fake class itself still exists in hr_core (used by the
+    // unregistered AdminPayrollRepositoryImpl), but it must never be
+    // resolvable from production DI.
+    expect(di.getIt.isRegistered<FakeAdminPayrollDataSource>(), isFalse);
   });
 }

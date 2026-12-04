@@ -174,12 +174,8 @@ class MockAttendanceRepository implements AttendanceRepository {
     required double lng,
     required double accuracy,
   }) => Future.error(UnimplementedError());
-  @override
-  Future<void> updateTodayMode(AttendanceStatus mode) async {}
-  @override
-  Future<void> startBreak() async {}
-  @override
-  Future<void> endBreak() async {}
+  // P0-6 (2026-12-04): startBreak/endBreak removed — backend deleted
+  // the break endpoints.
 }
 
 class MockSocket implements io.Socket {

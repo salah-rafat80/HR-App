@@ -66,7 +66,6 @@ abstract class AttendanceRepository {
     required double accuracy,
   });
 
-  Future<void> updateTodayMode(AttendanceStatus mode);
-  Future<void> startBreak();
-  Future<void> endBreak();
+  // P0-6 (2026-12-04): startBreak/endBreak removed — backend deleted
+  // POST /attendance/break/start and /attendance/break/end.
 }

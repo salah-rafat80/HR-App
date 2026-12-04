@@ -10,7 +10,7 @@ import { ClockInDto } from './dto/clock-in.dto';
 import { NotificationService } from '../notifications/notification.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { EventsGateway } from '../events/events/events.gateway';
-import { AttendanceStatus } from '@prisma/client';
+import { AttendanceStatus, Prisma } from '@prisma/client';
 
 function makeActiveBranch(
   overrides: Partial<{
@@ -52,7 +52,7 @@ function makePrisma(branchOverrides = {}) {
           date: new Date('2026-08-14'),
           clockInTime: new Date(),
           clockOutTime: null,
-          status: 'present',
+          status: (args.data.status as string) || 'present',
           locationLabel: (args.data.locationLabel as string) || 'Main Office',
           distanceMeters: 50,
           clockInLat: args.data.clockInLat,
@@ -195,7 +195,6 @@ describe('AttendanceService (unit)', () => {
   it('rejects clockIn when outside geofence — no DB write', async () => {
     await expect(
       service.clockIn('user-1', {
-        mode: AttendanceStatus.present,
         lat: OUTSIDE_LAT,
         lng: OUTSIDE_LNG,
         accuracy: OUTSIDE_ACCURACY,
@@ -208,7 +207,6 @@ describe('AttendanceService (unit)', () => {
 
   it('saves record with branch label from geofence, not from client', async () => {
     const record = await service.clockIn('user-1', {
-      mode: AttendanceStatus.present,
       lat: INSIDE_LAT,
       lng: INSIDE_LNG,
       accuracy: INSIDE_ACCURACY,
@@ -243,7 +241,6 @@ describe('AttendanceService (unit)', () => {
     expect(res.allowedRadiusMeters).toBe(100);
 
     const record = await service.clockIn('user-1', {
-      mode: AttendanceStatus.present,
       lat: 24.7136,
       lng: 46.6753,
       accuracy: 10,
@@ -258,7 +255,6 @@ describe('AttendanceService (unit)', () => {
 
   it('returns typed persisted record with required fields', async () => {
     const record = await service.clockIn('user-1', {
-      mode: AttendanceStatus.present,
       lat: INSIDE_LAT,
       lng: INSIDE_LNG,
       accuracy: INSIDE_ACCURACY,
@@ -282,7 +278,6 @@ describe('AttendanceService (unit)', () => {
     });
 
     await service.clockIn('user-1', {
-      mode: AttendanceStatus.present,
       lat: INSIDE_LAT,
       lng: INSIDE_LNG,
       accuracy: INSIDE_ACCURACY,
@@ -312,7 +307,6 @@ describe('AttendanceService (unit)', () => {
 
     await expect(
       service.clockIn('user-1', {
-        mode: AttendanceStatus.present,
         lat: INSIDE_LAT,
         lng: INSIDE_LNG,
         accuracy: INSIDE_ACCURACY,
@@ -329,7 +323,6 @@ describe('AttendanceService (unit)', () => {
     });
 
     await service.clockIn('user-1', {
-      mode: AttendanceStatus.present,
       lat: INSIDE_LAT,
       lng: INSIDE_LNG,
       accuracy: INSIDE_ACCURACY,
@@ -348,7 +341,6 @@ describe('AttendanceService (unit)', () => {
     });
 
     const record = await service.clockIn('user-1', {
-      mode: AttendanceStatus.present,
       lat: INSIDE_LAT,
       lng: INSIDE_LNG,
       accuracy: INSIDE_ACCURACY,
@@ -365,7 +357,6 @@ describe('AttendanceService (unit)', () => {
 
     try {
       await service.clockIn('user-1', {
-        mode: AttendanceStatus.present,
         lat: INSIDE_LAT,
         lng: INSIDE_LNG,
         accuracy: INSIDE_ACCURACY,
@@ -388,7 +379,6 @@ describe('AttendanceService (unit)', () => {
     it('a) first clock-in succeeds when no record exists today', async () => {
       prisma.attendanceRecord.findFirst.mockResolvedValue(null);
       const record = await service.clockIn('user-1', {
-        mode: AttendanceStatus.present,
         lat: INSIDE_LAT,
         lng: INSIDE_LNG,
         accuracy: INSIDE_ACCURACY,
@@ -414,7 +404,6 @@ describe('AttendanceService (unit)', () => {
 
       await expect(
         service.clockIn('user-1', {
-          mode: AttendanceStatus.present,
           lat: INSIDE_LAT,
           lng: INSIDE_LNG,
           accuracy: INSIDE_ACCURACY,
@@ -447,7 +436,11 @@ describe('AttendanceService (unit)', () => {
           } as any),
       );
 
-      const updated = await service.clockOut('user-1');
+      const updated = await service.clockOut('user-1', {
+          lat: INSIDE_LAT,
+          lng: INSIDE_LNG,
+          accuracy: INSIDE_ACCURACY,
+        });
       expect(updated.clockOutTime).not.toBeNull();
       expect(prisma.attendanceRecord.update).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -469,7 +462,11 @@ describe('AttendanceService (unit)', () => {
       };
       prisma.attendanceRecord.findFirst.mockResolvedValue(closedRecord as any);
 
-      await expect(service.clockOut('user-1')).rejects.toBeInstanceOf(
+      await expect(service.clockOut('user-1', {
+          lat: INSIDE_LAT,
+          lng: INSIDE_LNG,
+          accuracy: INSIDE_ACCURACY,
+        })).rejects.toBeInstanceOf(
         ConflictException,
       );
       expect(prisma.attendanceRecord.update).not.toHaveBeenCalled();
@@ -489,7 +486,6 @@ describe('AttendanceService (unit)', () => {
 
       await expect(
         service.clockIn('user-1', {
-          mode: AttendanceStatus.present,
           lat: INSIDE_LAT,
           lng: INSIDE_LNG,
           accuracy: INSIDE_ACCURACY,
@@ -510,7 +506,11 @@ describe('AttendanceService (unit)', () => {
       );
 
       prisma.attendanceRecord.findFirst.mockClear();
-      await expect(service.clockOut('user-888')).rejects.toThrow();
+      await expect(service.clockOut('user-888', {
+          lat: INSIDE_LAT,
+          lng: INSIDE_LNG,
+          accuracy: INSIDE_ACCURACY,
+        })).rejects.toThrow();
       expect(prisma.attendanceRecord.findFirst).toHaveBeenCalledWith(
         expect.objectContaining({
           where: expect.objectContaining({ userId: 'user-888' }),
@@ -531,7 +531,6 @@ describe('AttendanceService (unit)', () => {
 
         await expect(
           service.clockIn('user-1', {
-            mode: AttendanceStatus.present,
             lat: INSIDE_LAT,
             lng: INSIDE_LNG,
             accuracy: INSIDE_ACCURACY,
@@ -555,7 +554,6 @@ describe('AttendanceService (unit)', () => {
         prisma.attendanceRecord.findFirst.mockResolvedValue(null);
 
         const result = await service.clockIn('user-1', {
-          mode: AttendanceStatus.present,
           lat: INSIDE_LAT,
           lng: INSIDE_LNG,
           accuracy: INSIDE_ACCURACY,
@@ -600,6 +598,88 @@ describe('AttendanceService (unit)', () => {
         jest.useRealTimers();
       }
     });
+
+    it('P0-6: rejects a stale GPS fix on clock-in', async () => {
+      prisma.attendanceRecord.findFirst.mockResolvedValue(null);
+      const staleFix = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+
+      await expect(
+        service.clockIn('user-1', {
+          lat: INSIDE_LAT,
+          lng: INSIDE_LNG,
+          accuracy: INSIDE_ACCURACY,
+          locatedAt: staleFix,
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(prisma.attendanceRecord.create).not.toHaveBeenCalled();
+    });
+
+    it('P0-6: server computes late status from the shift start time', async () => {
+      // 2026-08-20 is a Thursday. Shift starts 09:00 Cairo, clock-in at
+      // 10:00 Cairo (07:00Z) -> late. The client sends no status anymore.
+      const serverInstant = new Date('2026-08-20T07:00:00.000Z');
+      jest.useFakeTimers().setSystemTime(serverInstant);
+      try {
+        prisma.companyHoliday.findFirst.mockResolvedValue(null);
+        prisma.leaveRequest.findMany.mockResolvedValue([]);
+        prisma.attendanceRecord.findFirst.mockResolvedValue(null);
+        prisma.shiftInfo.findFirst.mockResolvedValue({
+          startTime: new Date('2026-08-20T06:00:00.000Z'), // 09:00 Cairo
+          endTime: new Date('2026-08-20T14:00:00.000Z'),
+        });
+
+        const record = await service.clockIn('user-1', {
+          lat: INSIDE_LAT,
+          lng: INSIDE_LNG,
+          accuracy: INSIDE_ACCURACY,
+        });
+        expect(record.status).toBe(AttendanceStatus.late);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('P0-6: clock-out enforces the same geofence as clock-in', async () => {
+      const existingOpenRecord = {
+        id: 'rec-open',
+        userId: 'user-1',
+        date: new Date(),
+        clockInTime: new Date(Date.now() - 3600000),
+        clockOutTime: null,
+        status: AttendanceStatus.present,
+        locationLabel: 'Main Office',
+      };
+      prisma.attendanceRecord.findFirst.mockResolvedValue(
+        existingOpenRecord as any,
+      );
+
+      await expect(
+        service.clockOut('user-1', {
+          lat: OUTSIDE_LAT,
+          lng: OUTSIDE_LNG,
+          accuracy: OUTSIDE_ACCURACY,
+        }),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(prisma.attendanceRecord.update).not.toHaveBeenCalled();
+    });
+
+    it('P0-5: a concurrent duplicate clock-in surfaces as 409, not 500', async () => {
+      prisma.attendanceRecord.findFirst.mockResolvedValue(null);
+      prisma.attendanceRecord.create.mockRejectedValueOnce(
+        new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
+          code: 'P2002',
+          clientVersion: '7.9.0',
+        }),
+      );
+
+      await expect(
+        service.clockIn('user-1', {
+          lat: INSIDE_LAT,
+          lng: INSIDE_LNG,
+          accuracy: INSIDE_ACCURACY,
+        }),
+      ).rejects.toBeInstanceOf(ConflictException);
+    });
   });
 });
 
@@ -619,7 +699,6 @@ describe('ClockInDto ValidationPipe (DTO validation)', () => {
 
   it('accepts valid payload', async () => {
     const valid = {
-      mode: 'present',
       lat: 24.7136,
       lng: 46.6753,
       accuracy: 10,
@@ -630,50 +709,49 @@ describe('ClockInDto ValidationPipe (DTO validation)', () => {
 
   it('rejects missing lat', async () => {
     await expect(
-      transform({ mode: 'present', lng: 46.6753, accuracy: 10 }),
+      transform({ lng: 46.6753, accuracy: 10 }),
     ).rejects.toThrow(BadRequestException);
   });
 
   it('rejects missing lng', async () => {
     await expect(
-      transform({ mode: 'present', lat: 24.7136, accuracy: 10 }),
+      transform({ lat: 24.7136, accuracy: 10 }),
     ).rejects.toThrow(BadRequestException);
   });
 
   it('rejects missing accuracy', async () => {
     await expect(
-      transform({ mode: 'present', lat: 24.7136, lng: 46.6753 }),
+      transform({ lat: 24.7136, lng: 46.6753 }),
     ).rejects.toThrow(BadRequestException);
   });
 
   it('rejects accuracy above 50', async () => {
     await expect(
-      transform({ mode: 'present', lat: 24.7136, lng: 46.6753, accuracy: 51 }),
+      transform({ lat: 24.7136, lng: 46.6753, accuracy: 51 }),
     ).rejects.toThrow(BadRequestException);
   });
 
   it('rejects zero or negative accuracy', async () => {
     await expect(
-      transform({ mode: 'present', lat: 24.7136, lng: 46.6753, accuracy: 0 }),
+      transform({ lat: 24.7136, lng: 46.6753, accuracy: 0 }),
     ).rejects.toThrow(BadRequestException);
   });
 
   it('rejects lat out of range', async () => {
     await expect(
-      transform({ mode: 'present', lat: 91, lng: 46.6753, accuracy: 10 }),
+      transform({ lat: 91, lng: 46.6753, accuracy: 10 }),
     ).rejects.toThrow(BadRequestException);
   });
 
   it('rejects lng out of range', async () => {
     await expect(
-      transform({ mode: 'present', lat: 24.7136, lng: 181, accuracy: 10 }),
+      transform({ lat: 24.7136, lng: 181, accuracy: 10 }),
     ).rejects.toThrow(BadRequestException);
   });
 
   it('rejects client-supplied locationLabel (forbidden non-whitelisted)', async () => {
     await expect(
       transform({
-        mode: 'present',
         lat: 24.7136,
         lng: 46.6753,
         accuracy: 10,
@@ -685,7 +763,6 @@ describe('ClockInDto ValidationPipe (DTO validation)', () => {
   it('rejects a client-supplied attendance timestamp', async () => {
     await expect(
       transform({
-        mode: 'present',
         lat: 24.7136,
         lng: 46.6753,
         accuracy: 10,

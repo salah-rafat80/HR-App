@@ -16,9 +16,6 @@ import '../../features/reports/presentation/pages/hr_reports_screen.dart';
 import '../../features/reports/presentation/bloc/hr_reports_cubit.dart';
 import '../../features/team_kpi/presentation/pages/team_kpi_screen.dart';
 import '../../features/payroll/presentation/pages/payroll_screen.dart';
-import '../../features/recruitment/presentation/pages/recruitment_screen.dart';
-import '../../features/onboarding/presentation/pages/onboarding_screen.dart';
-import '../../features/offboarding/presentation/pages/offboarding_screen.dart';
 import '../../features/system_config/presentation/pages/system_config_screen.dart';
 import '../../features/appraisal/presentation/pages/appraisal_screen.dart';
 import '../../features/executive/presentation/pages/executive_screen.dart';
@@ -159,21 +156,6 @@ class AppRouter {
             path: AppRoutes.payroll,
             parentNavigatorKey: _shellNavigatorKey,
             builder: (context, state) => const PayrollScreen(),
-          ),
-          GoRoute(
-            path: AppRoutes.recruitment,
-            parentNavigatorKey: _shellNavigatorKey,
-            builder: (context, state) => const RecruitmentScreen(),
-          ),
-          GoRoute(
-            path: AppRoutes.onboarding,
-            parentNavigatorKey: _shellNavigatorKey,
-            builder: (context, state) => const OnboardingScreen(),
-          ),
-          GoRoute(
-            path: AppRoutes.offboarding,
-            parentNavigatorKey: _shellNavigatorKey,
-            builder: (context, state) => const OffboardingScreen(),
           ),
           GoRoute(
             path: AppRoutes.systemConfig,

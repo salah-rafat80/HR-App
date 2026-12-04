@@ -14,6 +14,7 @@ import { AppraisalModule } from './appraisal/appraisal.module';
 import { PayrollModule } from './payroll/payroll.module';
 import { OvertimeModule } from './overtime/overtime.module';
 import { HrReportsModule } from './hr-reports/hr-reports.module';
+import { AdminModule } from './admin/admin.module';
 import { CompanyTimeModule } from './common/time/company-time.module';
 
 @Module({
@@ -36,6 +37,7 @@ import { CompanyTimeModule } from './common/time/company-time.module';
     PayrollModule,
     OvertimeModule,
     HrReportsModule,
+    AdminModule,
   ],
   controllers: [AppController],
   providers: [

@@ -20,11 +20,6 @@ class AttendanceLoaded extends AttendanceState {
   final ShiftInfo? shift;
   final List<OvertimeRequest> overtimeRequests;
 
-  // P5 — WFH / Break state
-  final bool isWfh;
-  final bool isOnBreak;
-  final DateTime? breakStartTime;
-
   // P1 — Overtime form state
   final bool isSubmittingOvertime;
 
@@ -38,9 +33,6 @@ class AttendanceLoaded extends AttendanceState {
     required this.history,
     this.shift,
     this.overtimeRequests = const [],
-    this.isWfh = false,
-    this.isOnBreak = false,
-    this.breakStartTime,
     this.isSubmittingOvertime = false,
     this.isCheckingIn = false,
   });
@@ -50,10 +42,6 @@ class AttendanceLoaded extends AttendanceState {
     List<AttendanceRecord>? history,
     ShiftInfo? shift,
     List<OvertimeRequest>? overtimeRequests,
-    bool? isWfh,
-    bool? isOnBreak,
-    DateTime? breakStartTime,
-    bool clearBreakTime = false,
     bool? isSubmittingOvertime,
     bool? isCheckingIn,
   }) {
@@ -62,10 +50,6 @@ class AttendanceLoaded extends AttendanceState {
       history: history ?? this.history,
       shift: shift ?? this.shift,
       overtimeRequests: overtimeRequests ?? this.overtimeRequests,
-      isWfh: isWfh ?? this.isWfh,
-      isOnBreak: isOnBreak ?? this.isOnBreak,
-      breakStartTime:
-          clearBreakTime ? null : (breakStartTime ?? this.breakStartTime),
       isSubmittingOvertime: isSubmittingOvertime ?? this.isSubmittingOvertime,
       isCheckingIn: isCheckingIn ?? this.isCheckingIn,
     );
@@ -77,9 +61,6 @@ class AttendanceLoaded extends AttendanceState {
         history,
         shift,
         overtimeRequests,
-        isWfh,
-        isOnBreak,
-        breakStartTime,
         isSubmittingOvertime,
         isCheckingIn,
       ];

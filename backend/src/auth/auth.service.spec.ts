@@ -34,6 +34,7 @@ describe('AuthService Suite - Persistent Secure Login Sessions', () => {
     name: 'John Doe',
     role: 'employee',
     isActive: true,
+    tokenVersion: 0,
   };
 
   beforeEach(async () => {
@@ -57,6 +58,7 @@ describe('AuthService Suite - Persistent Secure Login Sessions', () => {
         tokenType: 'refresh',
         aud: 'hr-app-refresh',
         iss: 'hr-app-api',
+        tv: 0,
         iat: 1000000,
       }),
     };
@@ -88,6 +90,7 @@ describe('AuthService Suite - Persistent Secure Login Sessions', () => {
       tokenType: 'access',
       aud: 'hr-app-access',
       iss: 'hr-app-api',
+      tv: 0,
     });
     expect(result.access_token).toBe('valid-signed-jwt-token');
     expect(result.user.id).toBe('user-uuid-1234');
@@ -190,6 +193,7 @@ describe('AuthService Suite - Persistent Secure Login Sessions', () => {
       tokenType: 'refresh',
       aud: 'hr-app-refresh',
       iss: 'hr-app-api',
+      tv: 0,
       iat: 1000000,
     });
 
@@ -209,6 +213,7 @@ describe('AuthService Suite - Persistent Secure Login Sessions', () => {
       tokenType: 'refresh',
       aud: 'hr-app-refresh',
       iss: 'hr-app-api',
+      tv: 0,
       iat: 1000000,
     });
 
@@ -218,6 +223,47 @@ describe('AuthService Suite - Persistent Secure Login Sessions', () => {
     expect(res.access_token).toBe('valid-signed-jwt-token');
     expect(res.user.id).toBe('user-uuid-1234');
     expect(res.user.role).toBe('employee');
+    // P0-3: refresh tokens live 7 days, not 30.
+    expect(jwtService.sign).toHaveBeenCalledWith(
+      expect.objectContaining({ tokenType: 'refresh' }),
+      expect.objectContaining({ expiresIn: '7d' }),
+    );
+  });
+
+  it('14. refreshToken rejects a token whose version no longer matches (logged out / password reset)', async () => {
+    jwtService.verify.mockReturnValue({
+      sub: 'user-uuid-1234',
+      tokenType: 'refresh',
+      aud: 'hr-app-refresh',
+      iss: 'hr-app-api',
+      tv: 0,
+      iat: 1000000,
+    });
+
+    // User logged out after the token was issued: version moved to 1.
+    prismaService.user.findUnique.mockResolvedValue({
+      ...mockUser,
+      tokenVersion: 1,
+    });
+
+    await expect(service.refreshToken('revoked-refresh-token')).rejects.toThrow(
+      UnauthorizedException,
+    );
+  });
+
+  it('15. logout bumps the token version, revoking all tokens', async () => {
+    prismaService.user.update.mockResolvedValue({
+      ...mockUser,
+      tokenVersion: 1,
+    });
+
+    const res = await service.logout('user-uuid-1234');
+
+    expect(prismaService.user.update).toHaveBeenCalledWith({
+      where: { id: 'user-uuid-1234' },
+      data: { tokenVersion: { increment: 1 } },
+    });
+    expect(res.success).toBe(true);
   });
 
   it('13. getMe returns safe user object without password or fcmToken', async () => {

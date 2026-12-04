@@ -708,12 +708,12 @@ export class LeaveService {
       throw new NotFoundException('EMPLOYEE_NOT_FOUND');
     }
 
-    // Requester role hr, hrAdmin, superAdmin do not permit self-approval
-    if (
-      requester.role === 'hr' ||
-      requester.role === 'hrAdmin' ||
-      requester.role === 'superAdmin'
-    ) {
+    // P0-9a: superAdmin still has no approval chain defined and cannot
+    // apply. HR staff (hr / hrAdmin) DO apply — through the same rules as
+    // everyone else (see the hr/hrAdmin branch below): their own manager
+    // first when one is assigned, then the configured final HR approver,
+    // who must be a different person (no self-approval).
+    if (requester.role === 'superAdmin') {
       throw new BadRequestException('LEAVE_APPROVAL_CHAIN_NOT_CONFIGURED');
     }
 
@@ -766,6 +766,37 @@ export class LeaveService {
     } else if (requester.role === 'manager') {
       if (finalHrApproverId === userId) {
         throw new BadRequestException('LEAVE_APPROVAL_CHAIN_NOT_CONFIGURED');
+      }
+
+      stepsToCreate.push({
+        stepName: 'hr',
+        stepOrder: 3,
+        expectedApproverId: finalHrApproverId,
+      });
+    } else if (requester.role === 'hr' || requester.role === 'hrAdmin') {
+      // P0-9a: HR applies through the same flow/rules as everyone else.
+      // The final HR approver must be a different person — HR never
+      // approves their own leave. When the HR requester has a manager,
+      // the manager approves first (same as the manager role's chain,
+      // minus the team-lead step HR staff do not have); when the manager
+      // IS the final HR approver, the chain collapses to the single hr
+      // step instead of listing the same person twice. With no manager
+      // assigned, the chain is the single hr step.
+      if (finalHrApproverId === userId) {
+        throw new BadRequestException('LEAVE_APPROVAL_CHAIN_NOT_CONFIGURED');
+      }
+
+      const mgr = requester.manager;
+      // Only a manager-role manager takes the manager step; any other
+      // assigned manager (or none) falls through to the hr-only chain
+      // rather than blocking the request — the final HR approver still
+      // reviews every HR request.
+      if (mgr && mgr.role === 'manager' && mgr.id !== finalHrApproverId) {
+        stepsToCreate.push({
+          stepName: 'manager',
+          stepOrder: 2,
+          expectedApproverId: mgr.id,
+        });
       }
 
       stepsToCreate.push({

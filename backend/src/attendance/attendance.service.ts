@@ -9,15 +9,32 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { EventsGateway } from '../events/events/events.gateway';
 import { NotificationService } from '../notifications/notification.service';
-import { AttendanceStatus } from '@prisma/client';
+import { AttendanceStatus, Prisma } from '@prisma/client';
 import { ClockInDto } from './dto/clock-in.dto';
+import { ClockOutDto } from './dto/clock-out.dto';
 import {
+  egyptMinutesOfDay,
   formatEgyptTime,
   serverNow,
   startOfEgyptAttendanceDay,
 } from '../common/time/egypt-time.util';
 
 const MAX_ACCURACY_METRES = 50;
+
+/**
+ * P0-6: a GPS fix older than this is "stale" and the clock action is
+ * rejected. 120 seconds covers a fresh fix plus mobile network latency,
+ * while a fix older than 2 minutes may be a replayed / cached location
+ * from somewhere else. No threshold existed in code before; this value is
+ * the policy, stated here and enforced server-side on clock-in and
+ * clock-out whenever the client sends locatedAt. (A malicious client can
+ * lie about locatedAt, so this is defense-in-depth for honest clients
+ * with cached GPS — the server clock, not the client, is always the
+ * authoritative event time.)
+ */
+const MAX_LOCATION_AGE_SECONDS = 120;
+/** Small allowance for device/server clock skew on future timestamps. */
+const MAX_LOCATION_FUTURE_SECONDS = 60;
 
 export interface GeofenceResult {
   withinRange: boolean;
@@ -181,6 +198,9 @@ export class AttendanceService {
     const now = serverNow();
     const today = startOfEgyptAttendanceDay(now);
 
+    // P0-6: reject a stale GPS fix before doing anything else.
+    this.assertLocationFresh(data.locatedAt, now);
+
     const isFriday = today.getUTCDay() === 5;
     const isHoliday = await this.prisma.companyHoliday.findFirst({
       where: { isActive: true, date: today },
@@ -230,9 +250,14 @@ export class AttendanceService {
 
     const locationLabel = geofence.nearestBranch;
 
+    // P0-6: status is computed SERVER-side from the employee's shift, never
+    // taken from the client. The old `data.mode` let any client mark itself
+    // present / late / workFromHome / onLeave at will.
+    const status = await this.resolveClockInStatus(userId, now);
+
     const updateData = {
       clockInTime: now,
-      status: data.mode || AttendanceStatus.present,
+      status,
       locationLabel,
       clockInLat: data.lat,
       clockInLng: data.lng,
@@ -245,13 +270,23 @@ export class AttendanceService {
         data: updateData,
       });
     } else {
-      record = await this.prisma.attendanceRecord.create({
-        data: {
-          userId,
-          date: today,
-          ...updateData,
-        },
-      });
+      try {
+        record = await this.prisma.attendanceRecord.create({
+          data: {
+            userId,
+            date: today,
+            ...updateData,
+          },
+        });
+      } catch (error) {
+        // P0-5: two concurrent clock-ins race here; the DB unique
+        // constraint on (userId, date) rejects the second one. Surface it
+        // as a clean 409, never a 500 or a duplicate row.
+        if (this.isUniqueConstraintError(error)) {
+          throw new ConflictException('Employee is already clocked in today');
+        }
+        throw error;
+      }
     }
 
     this.events.emitToUser(userId, 'updated', {
@@ -299,7 +334,13 @@ export class AttendanceService {
     }
   }
 
-  async clockOut(userId: string) {
+  /**
+   * P0-6: clock-out now takes the same location payload as clock-in and
+   * applies the SAME geofence check (assigned branch, radius, accuracy)
+   * and the SAME staleness check. Previously clock-out took no location
+   * at all and could be done from anywhere.
+   */
+  async clockOut(userId: string, data: ClockOutDto) {
     const now = serverNow();
     const today = startOfEgyptAttendanceDay(now);
 
@@ -317,6 +358,21 @@ export class AttendanceService {
 
     if (record.clockOutTime !== null) {
       throw new ConflictException('Employee is already clocked out today');
+    }
+
+    // Same location rules as clock-in: fresh fix + inside assigned branch.
+    this.assertLocationFresh(data.locatedAt, now);
+    const geofence = await this.checkGeofence(
+      userId,
+      data.lat,
+      data.lng,
+      data.accuracy,
+    );
+    if (!geofence.withinRange) {
+      throw new ForbiddenException(
+        `You are ${Math.round(geofence.distanceMeters)}m from ${geofence.nearestBranch}, ` +
+          `outside the allowed range (${geofence.allowedRadiusMeters}m).`,
+      );
     }
 
     const updated = await this.prisma.attendanceRecord.update({
@@ -345,11 +401,71 @@ export class AttendanceService {
     });
   }
 
-  startBreak(userId: string) {
-    return { status: 'Break started', userId };
+  /**
+   * P0-6: present / late is decided here, on the server, from the
+   * employee's shift start time (Egypt wall-clock) vs the server clock-in
+   * time. Clocking in at or before shift start is present, after it is
+   * late. No grace period is applied: no grace value exists anywhere in
+   * the codebase, and inventing one would be arbitrary policy — if the
+   * business wants a grace window it belongs in ShiftInfo / company
+   * settings, not hardcoded here. No shift on file means present.
+   * `absent` is derived (no record for a working day), never set here.
+   */
+  private async resolveClockInStatus(
+    userId: string,
+    now: Date,
+  ): Promise<AttendanceStatus> {
+    const shift = await this.prisma.shiftInfo.findFirst({
+      where: { userId },
+    });
+    if (!shift) return AttendanceStatus.present;
+    const shiftStartMinutes = egyptMinutesOfDay(shift.startTime);
+    const clockInMinutes = egyptMinutesOfDay(now);
+    return clockInMinutes <= shiftStartMinutes
+      ? AttendanceStatus.present
+      : AttendanceStatus.late;
   }
 
-  endBreak(userId: string) {
-    return { status: 'Break ended', userId };
+  /**
+   * P0-6: rejects a GPS fix whose timestamp is stale relative to the clock
+   * action (older than MAX_LOCATION_AGE_SECONDS) or implausibly in the
+   * future. Absent locatedAt is accepted during the mobile migration —
+   * older clients do not send it — but whenever it IS sent it is enforced.
+   */
+  private assertLocationFresh(
+    locatedAt: string | undefined,
+    now: Date,
+  ): void {
+    if (!locatedAt) return;
+    const fixTime = new Date(locatedAt).getTime();
+    if (!Number.isFinite(fixTime)) {
+      throw new BadRequestException('locatedAt must be a valid date-time');
+    }
+    const ageSeconds = (now.getTime() - fixTime) / 1000;
+    if (ageSeconds > MAX_LOCATION_AGE_SECONDS) {
+      throw new BadRequestException(
+        `Location fix is stale (${Math.round(ageSeconds)}s old). ` +
+          `Must be at most ${MAX_LOCATION_AGE_SECONDS}s old.`,
+      );
+    }
+    if (ageSeconds < -MAX_LOCATION_FUTURE_SECONDS) {
+      throw new BadRequestException(
+        'Location fix timestamp is in the future',
+      );
+    }
   }
+
+  private isUniqueConstraintError(error: unknown): boolean {
+    return (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === 'P2002'
+    );
+  }
+
+  // P0-6 break: REMOVED. startBreak/endBreak were fake — they returned a
+  // static "Break started/ended" string, recorded nothing server-side
+  // (no times, no persistence), so any break UI built on them was fiction.
+  // A real break needs a Break model + policy (a new feature, not a P0
+  // fix), so the endpoints are deleted instead of left fake. The mobile /
+  // web break UI must be removed by the frontend agent (see MANIFEST).
 }

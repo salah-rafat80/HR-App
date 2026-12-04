@@ -2,6 +2,7 @@ import {
   Injectable,
   NotFoundException,
   ForbiddenException,
+  BadRequestException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { EventsGateway } from '../events/events/events.gateway';
@@ -15,8 +16,24 @@ export interface TeamMember {
   name: string;
   title: string;
   department: string;
-  kpiScorePercent: number;
+  // P0-10: null = no final result yet ("pending manager rating") — never 0.
+  // A score exists only when every KPI of the member has a manager rating.
+  kpiScorePercent: number | null;
   leaveStatus: string;
+}
+
+export type KpiScoreStatus =
+  | 'ready'
+  | 'pending_manager_rating'
+  | 'no_kpis';
+
+export interface OverallQuarterScore {
+  // P0-10: null unless status is 'ready'. Never 0 as a stand-in for
+  // "no manager rating yet".
+  overallScore: number | null;
+  status: KpiScoreStatus;
+  ratedCount: number;
+  totalCount: number;
 }
 
 @Injectable()
@@ -57,18 +74,75 @@ export class KpiService {
       );
     }
 
-    let newCurrent = kpi.currentValue + kpi.targetValue * 0.05;
-    if (newCurrent > kpi.targetValue) newCurrent = kpi.targetValue;
-
+    // P0-10: self-assessment records the employee's text ONLY. The old
+    // code silently added +5% of target to currentValue on every submit —
+    // a self-graded score bump with no manager involved. Deleted; the
+    // final result comes from the manager rating (see rateKpiByManager
+    // and getOverallQuarterScore).
     const updated = await this.prisma.kpi.update({
       where: { id: kpiId },
       data: {
         selfAssessmentText: text,
-        currentValue: newCurrent,
       },
     });
 
-    this.events.emitEntityUpdated('Kpi', 'updated', updated);
+    this.events.emitToUser(kpi.userId, 'updated', {
+      type: 'Kpi',
+      data: updated,
+    });
+
+    return updated;
+  }
+
+  /**
+   * P0-10: manager rating. Only the KPI owner's manager (reporting chain)
+   * or HR (hr / hrAdmin / superAdmin) may rate. Rating is a percent
+   * 0-100; it is the ONLY input to the final KPI result. Re-rating
+   * overwrites the previous rating (latest rating wins).
+   */
+  async rateKpiByManager(
+    actorUserId: string,
+    actorRole: string,
+    kpiId: string,
+    ratingPercent: number,
+  ): Promise<Kpi> {
+    if (
+      !Number.isFinite(ratingPercent) ||
+      ratingPercent < 0 ||
+      ratingPercent > 100
+    ) {
+      throw new BadRequestException(
+        'Manager rating must be between 0 and 100',
+      );
+    }
+
+    const kpi = await this.prisma.kpi.findUnique({
+      where: { id: kpiId },
+    });
+    if (!kpi) throw new NotFoundException('KPI not found');
+
+    const isHr = ['hr', 'hrAdmin', 'superAdmin'].includes(actorRole);
+    if (!isHr) {
+      const managedIds = await this.getManagedUserIds(actorUserId);
+      if (!managedIds.includes(kpi.userId)) {
+        throw new ForbiddenException(
+          'You can only rate KPIs of employees in your reporting chain',
+        );
+      }
+    }
+
+    const updated = await this.prisma.kpi.update({
+      where: { id: kpiId },
+      data: {
+        managerRatingPercent: ratingPercent,
+        managerRatedAt: new Date(),
+      },
+    });
+
+    this.events.emitToUser(kpi.userId, 'updated', {
+      type: 'Kpi',
+      data: updated,
+    });
 
     return updated;
   }
@@ -90,27 +164,65 @@ export class KpiService {
       data: { hasEvidence: true },
     });
 
-    this.events.emitEntityUpdated('Kpi', 'updated', updated);
+    this.events.emitToUser(kpi.userId, 'updated', {
+      type: 'Kpi',
+      data: updated,
+    });
 
     return updated;
   }
 
+  /**
+   * P0-10: the final KPI result comes ONLY from manager ratings.
+   * - No KPIs at all -> { overallScore: null, status: 'no_kpis' }.
+   * - Any KPI without a manager rating -> { overallScore: null,
+   *   status: 'pending_manager_rating' }. Never 0, never auto-completed.
+   * - All KPIs rated -> average of managerRatingPercent / 100.
+   * Self-assessment text / currentValue never feed this result.
+   */
   async getOverallQuarterScore(
     userId: string,
-  ): Promise<{ overallScore: number }> {
+  ): Promise<OverallQuarterScore> {
     const kpis = await this.prisma.kpi.findMany({
       where: { userId },
-      select: { currentValue: true, targetValue: true },
+      select: { managerRatingPercent: true },
     });
 
-    if (kpis.length === 0) return { overallScore: 0.0 };
+    if (kpis.length === 0) {
+      return {
+        overallScore: null,
+        status: 'no_kpis',
+        ratedCount: 0,
+        totalCount: 0,
+      };
+    }
 
-    const totalProgress = kpis.reduce((sum: number, kpi) => {
-      const p = kpi.targetValue > 0 ? kpi.currentValue / kpi.targetValue : 0;
-      return sum + (p > 1.0 ? 1.0 : p);
-    }, 0);
+    const rated = kpis.filter(
+      (kpi) =>
+        kpi.managerRatingPercent !== null &&
+        kpi.managerRatingPercent !== undefined,
+    );
 
-    return { overallScore: totalProgress / kpis.length };
+    if (rated.length !== kpis.length) {
+      return {
+        overallScore: null,
+        status: 'pending_manager_rating',
+        ratedCount: rated.length,
+        totalCount: kpis.length,
+      };
+    }
+
+    const total = rated.reduce(
+      (sum: number, kpi) => sum + (kpi.managerRatingPercent as number),
+      0,
+    );
+
+    return {
+      overallScore: total / rated.length / 100,
+      status: 'ready',
+      ratedCount: rated.length,
+      totalCount: kpis.length,
+    };
   }
 
   /**
@@ -179,8 +291,7 @@ export class KpiService {
         department: true,
         kpis: {
           select: {
-            currentValue: true,
-            targetValue: true,
+            managerRatingPercent: true,
           },
         },
       },
@@ -219,13 +330,20 @@ export class KpiService {
 
     return users.map((u): TeamMember => {
       const kpis = u.kpis ?? [];
-      let kpiScorePercent = 0.0;
+      // P0-10: team score is the average manager rating only. No KPIs, or
+      // any KPI still unrated, means NO score (null = "pending manager
+      // rating") — never a 0 that looks like a result, and never the
+      // self-assessment-inflated currentValue.
+      let kpiScorePercent: number | null = null;
       if (kpis.length > 0) {
-        const totalProgress = kpis.reduce((sum: number, k) => {
-          const p = k.targetValue > 0 ? k.currentValue / k.targetValue : 0;
-          return sum + (p > 1.0 ? 1.0 : p);
-        }, 0);
-        kpiScorePercent = totalProgress / kpis.length;
+        const ratings = kpis.map((k) => k.managerRatingPercent);
+        if (ratings.every((r) => r !== null && r !== undefined)) {
+          const total = (ratings as number[]).reduce(
+            (sum: number, r) => sum + r,
+            0,
+          );
+          kpiScorePercent = total / ratings.length / 100;
+        }
       }
 
       let leaveStatus = 'present';
@@ -279,7 +397,10 @@ export class KpiService {
       },
     });
 
-    this.events.emitEntityUpdated('Kpi', 'updated', updatedKpi(kpi));
+    this.events.emitToUser(kpi.userId, 'updated', {
+      type: 'Kpi',
+      data: updatedKpi(kpi),
+    });
 
     return kpi;
   }

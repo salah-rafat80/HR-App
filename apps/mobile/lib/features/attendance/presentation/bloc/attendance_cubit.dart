@@ -309,59 +309,8 @@ class AttendanceCubit extends SafeCubit<AttendanceState> {
     }
   }
 
-  // ── WFH Toggle ───────────────────────────────────────────────────────────────
-
-  Future<void> toggleWfh() async {
-    if (state is! AttendanceLoaded) return;
-    final currentState = state as AttendanceLoaded;
-    final newIsWfh = !currentState.isWfh;
-    final newMode = newIsWfh
-        ? AttendanceStatus.workFromHome
-        : AttendanceStatus.present;
-
-    emit(currentState.copyWith(isWfh: newIsWfh));
-
-    try {
-      await _repository.updateTodayMode(newMode);
-      final updatedToday = await _repository.getTodayStatus();
-      if (!isClosed) {
-        emit((state as AttendanceLoaded).copyWith(todayStatus: updatedToday));
-      }
-    } catch (e) {
-      debugPrint('[AttendanceCubit] toggleWfh failed: $e');
-      if (!isClosed) emit(currentState);
-    }
-  }
-
-  // ── Break Tracker ─────────────────────────────────────────────────────────────
-
-  Future<void> startBreak() async {
-    if (state is! AttendanceLoaded) return;
-    final currentState = state as AttendanceLoaded;
-
-    emit(
-      currentState.copyWith(isOnBreak: true, breakStartTime: DateTime.now()),
-    );
-
-    try {
-      await _repository.startBreak();
-    } catch (e) {
-      debugPrint('[AttendanceCubit] startBreak failed: $e');
-      if (!isClosed) emit(currentState);
-    }
-  }
-
-  Future<void> endBreak() async {
-    if (state is! AttendanceLoaded) return;
-    final currentState = state as AttendanceLoaded;
-
-    emit(currentState.copyWith(isOnBreak: false, clearBreakTime: true));
-
-    try {
-      await _repository.endBreak();
-    } catch (e) {
-      debugPrint('[AttendanceCubit] endBreak failed: $e');
-      if (!isClosed) emit(currentState);
-    }
-  }
+  // P0-6 (2026-12-04): Break removed — backend deleted POST
+  // /attendance/break/start and /attendance/break/end (they were
+  // non-persisting stubs), so the Break UI and its call chain were
+  // removed from these drafts instead of calling deleted endpoints.
 }

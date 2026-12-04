@@ -20,10 +20,9 @@ import 'package:hr_core/features/admin/data/datasources/fake_recruitment_datasou
 import 'package:hr_core/features/admin/data/datasources/fake_system_config_datasource.dart';
 import 'package:hr_core/features/admin/data/datasources/api_system_config_datasource.dart';
 import 'package:hr_core/features/admin/data/datasources/fake_offboarding_datasource.dart';
+import 'package:hr_core/features/admin/data/repositories/recruitment_repository_impl.dart';
 import 'package:hr_core/features/executive/data/datasources/fake_executive_datasource.dart';
 import 'package:hr_core/features/engagement/data/datasources/fake_engagement_datasource.dart';
-import 'package:hr_core/features/admin/data/datasources/fake_admin_payroll_datasource.dart';
-import 'package:hr_core/features/admin/data/repositories/recruitment_repository_impl.dart';
 import 'package:hr_core/features/admin/domain/repositories/recruitment_repository.dart';
 import 'package:hr_core/features/admin/data/repositories/system_config_repository_impl.dart';
 import 'package:hr_core/features/admin/domain/repositories/system_config_repository.dart';
@@ -93,7 +92,6 @@ Future<void> initDI({String? overrideBaseUrl}) async {
 
   // Data Sources (Singletons for state sync within web app)
   getIt.registerLazySingleton(() => FakeRecruitmentDataSource());
-  getIt.registerLazySingleton(() => FakeAdminPayrollDataSource());
   getIt.registerLazySingleton(() => FakeSystemConfigDataSource());
   getIt.registerLazySingleton(() => ApiSystemConfigDataSource(dio: getIt<Dio>()));
   getIt.registerLazySingleton(() => FakeOffboardingDataSource());

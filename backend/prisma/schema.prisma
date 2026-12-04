@@ -74,7 +74,16 @@ model User {
   role              String
   isActive          Boolean        @default(true)
   passwordChangedAt DateTime?      @db.Timestamptz(3)
+  // P0-3: token version. Bumped on logout / password reset; every issued
+  // access + refresh token carries this value and is rejected when it no
+  // longer matches. This is the single server-side revocation mechanism.
+  tokenVersion      Int            @default(0)
   fcmToken          String?
+
+  // P0-4: employee's own contracted base salary (monthly, same currency as
+  // payslips). Nullable: payroll refuses employees with no stored salary
+  // instead of inventing a default.
+  baseSalary        Decimal?       @db.Decimal(12, 2)
 
   department        String?
   title             String?
@@ -201,8 +210,9 @@ model AttendanceRecord {
   updatedAt        DateTime          @updatedAt @db.Timestamptz(3)
 
   @@index([userId, status, date])
-  // ARTIFACT ONLY — unique constraint to prevent concurrent duplicate check-ins.
-  // Not applied to the database until explicitly approved and migrated.
+  // P0-5: real unique constraint (migration
+  // 20260814130000_attendance_unique_user_date). Prevents concurrent
+  // duplicate check-ins for the same user on the same calendar day.
   @@unique([userId, date], name: "AttendanceRecord_userId_date_key")
 }
 
@@ -316,6 +326,11 @@ model Kpi {
   currentValue        Float
   selfAssessmentText  String?
   hasEvidence         Boolean  @default(false)
+  // P0-10: manager rating (percent, 0-100). A KPI has no final result until
+  // the manager rates it; currentValue is never a result on its own and is
+  // never bumped automatically. Null = "pending manager rating".
+  managerRatingPercent Float?
+  managerRatedAt      DateTime? @db.Timestamptz(3)
   createdAt           DateTime @default(now()) @db.Timestamptz(3)
   updatedAt           DateTime @updatedAt @db.Timestamptz(3)
 

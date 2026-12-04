@@ -201,7 +201,7 @@ describe('LeaveService', () => {
       ).rejects.toThrow('MISSING_TEAM_LEAD_APPROVER');
     });
 
-    it('should reject submission from HR, hrAdmin, or superAdmin to prevent self-approval', async () => {
+    it('P0-9a: HR applies through the same rules — manager then final HR approver', async () => {
       mockPrisma.companyLeaveApprovalConfiguration.findUnique.mockResolvedValue(
         {
           finalHrApproverId: 'hr-approver-id',
@@ -210,10 +210,99 @@ describe('LeaveService', () => {
       mockPrisma.user.findUnique.mockResolvedValue({
         id: 'hr-user-id',
         role: 'hr',
+        managerId: 'mgr-1',
+        manager: {
+          id: 'mgr-1',
+          role: 'manager',
+          department: 'HR',
+          managerId: null,
+          manager: null,
+        },
+      });
+
+      mockPrisma.leavePolicy.findUnique.mockResolvedValue({
+        isActive: true,
+        requiresBalance: false,
+        minimumNoticeDays: 0,
+        requiresReason: true,
+      });
+
+      jest
+        .spyOn(calendar, 'calculateWorkingDays')
+        .mockResolvedValue(new Prisma.Decimal('2'));
+      mockPrisma.leaveRequest.findFirst.mockResolvedValue(null); // No overlap
+      mockPrisma.companyHoliday.findFirst.mockResolvedValue(null);
+
+      mockPrisma.leaveRequest.create.mockImplementation((args) => {
+        const approvalSteps = args.data.approvalSteps.create.map(
+          (step, idx) => ({
+            id: `step-${idx}`,
+            requestId: 'req-1',
+            ...step,
+          }),
+        );
+        return {
+          id: 'req-1',
+          ...args.data,
+          approvalSteps,
+        };
+      });
+
+      const today = companyTime.companyBusinessDate();
+      const tomorrow = DateTime.fromISO(today).plus({ days: 1 }).toISODate()!;
+
+      const req = await service.applyLeave('hr-user-id', {
+        type: LeaveType.annual,
+        startDate: today,
+        endDate: tomorrow,
+        isHalfDay: false,
+        reason: 'Vacation',
+      });
+
+      expect(req.approvalSteps).toHaveLength(2);
+      expect(req.approvalSteps[0].stepName).toBe('manager');
+      expect(req.approvalSteps[0].expectedApproverId).toBe('mgr-1');
+      expect(req.approvalSteps[1].stepName).toBe('hr');
+      expect(req.approvalSteps[1].expectedApproverId).toBe('hr-approver-id');
+    });
+
+    it('P0-9a: HR cannot apply when they ARE the final HR approver (no self-approval)', async () => {
+      mockPrisma.companyLeaveApprovalConfiguration.findUnique.mockResolvedValue(
+        {
+          finalHrApproverId: 'hr-user-id',
+        },
+      );
+      mockPrisma.user.findUnique.mockResolvedValue({
+        id: 'hr-user-id',
+        role: 'hr',
+        managerId: null,
+        manager: null,
       });
 
       await expect(
         service.applyLeave('hr-user-id', {
+          type: LeaveType.annual,
+          startDate: '2026-08-20',
+          endDate: '2026-08-21',
+          isHalfDay: false,
+          reason: 'Vacation',
+        }),
+      ).rejects.toThrow('LEAVE_APPROVAL_CHAIN_NOT_CONFIGURED');
+    });
+
+    it('P0-9a: superAdmin still cannot apply (no approval chain defined)', async () => {
+      mockPrisma.companyLeaveApprovalConfiguration.findUnique.mockResolvedValue(
+        {
+          finalHrApproverId: 'hr-approver-id',
+        },
+      );
+      mockPrisma.user.findUnique.mockResolvedValue({
+        id: 'sa-user-id',
+        role: 'superAdmin',
+      });
+
+      await expect(
+        service.applyLeave('sa-user-id', {
           type: LeaveType.annual,
           startDate: '2026-08-20',
           endDate: '2026-08-21',
