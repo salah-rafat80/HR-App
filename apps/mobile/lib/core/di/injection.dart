@@ -47,7 +47,8 @@ import 'package:hr_core/features/engagement/data/datasources/fake_engagement_dat
 import 'package:hr_core/features/engagement/domain/repositories/engagement_repository.dart';
 import 'package:hr_core/features/engagement/data/repositories/engagement_repository_impl.dart';
 import '../../features/engagement/presentation/bloc/engagement_cubit.dart';
-import 'package:hr_core/features/org_chart/data/datasources/fake_org_chart_datasource.dart';
+import 'package:hr_core/features/org_chart/data/datasources/api_org_chart_datasource.dart';
+import 'package:hr_core/features/org_chart/data/datasources/org_chart_datasource.dart';
 import 'package:hr_core/features/org_chart/domain/repositories/org_chart_repository.dart';
 import 'package:hr_core/features/org_chart/data/repositories/org_chart_repository_impl.dart';
 import '../../features/org_chart/presentation/bloc/org_chart_cubit.dart';
@@ -183,8 +184,10 @@ Future<void> initDI({String? overrideBaseUrl}) async {
   getIt.registerLazySingleton<EngagementRepository>(() => EngagementRepositoryImpl(getIt<FakeEngagementDataSource>()));
   getIt.registerFactory(() => EngagementCubit(getIt<EngagementRepository>()));
 
-  // Phase 14: Org Chart
-  getIt.registerLazySingleton(() => FakeOrgChartDataSource());
-  getIt.registerLazySingleton<OrgChartRepository>(() => OrgChartRepositoryImpl(getIt<FakeOrgChartDataSource>()));
+  // Org Chart — real API (no fake fallback)
+  getIt.registerLazySingleton<OrgChartDataSource>(
+      () => ApiOrgChartDataSource(dio: getIt<Dio>()));
+  getIt.registerLazySingleton<OrgChartRepository>(
+      () => OrgChartRepositoryImpl(getIt<OrgChartDataSource>()));
   getIt.registerFactory(() => OrgChartCubit(getIt<OrgChartRepository>()));
 }

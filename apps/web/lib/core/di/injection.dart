@@ -44,6 +44,11 @@ import 'package:hr_core/features/communication/data/repositories/communication_r
 import 'package:hr_core/features/admin/domain/repositories/hr_report_repository.dart';
 import 'package:hr_core/features/admin/data/repositories/hr_report_repository_impl.dart';
 
+import 'package:hr_core/features/org_chart/data/datasources/api_org_chart_datasource.dart';
+import 'package:hr_core/features/org_chart/data/datasources/org_chart_datasource.dart';
+import 'package:hr_core/features/org_chart/data/repositories/org_chart_repository_impl.dart';
+import 'package:hr_core/features/org_chart/domain/repositories/org_chart_repository.dart';
+
 import 'package:hr_core/core/services/token_storage.dart';
 import '../bloc/session_cubit.dart';
 import '../utils/crash_reporter.dart';
@@ -136,6 +141,12 @@ Future<void> initDI({String? overrideBaseUrl}) async {
   getIt.registerLazySingleton<OffboardingRepository>(() => OffboardingRepositoryImpl(getIt<FakeOffboardingDataSource>()));
   getIt.registerLazySingleton<EngagementRepository>(() => EngagementRepositoryImpl(getIt<FakeEngagementDataSource>()));
   getIt.registerLazySingleton<HrReportRepository>(() => ApiHrReportRepositoryImpl(getIt<Dio>()));
+
+  // Org Chart — real API (no fake fallback)
+  getIt.registerLazySingleton<OrgChartDataSource>(
+      () => ApiOrgChartDataSource(dio: getIt<Dio>()));
+  getIt.registerLazySingleton<OrgChartRepository>(
+      () => OrgChartRepositoryImpl(getIt<OrgChartDataSource>()));
   
   // Executive Repo requires multiple data sources
   getIt.registerLazySingleton<ExecutiveRepository>(() => ExecutiveRepositoryImpl(

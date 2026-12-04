@@ -8,6 +8,7 @@ class AppRoutes {
   static const String overtimeApprovals = '/overtime-approvals';
   static const String hrReports = '/hr-reports';
   static const String teamKpi = '/team-kpi';
+  static const String orgChart = '/org-chart';
   static const String payroll = '/payroll';
   static const String recruitment = '/recruitment';
   static const String onboarding = '/onboarding';
