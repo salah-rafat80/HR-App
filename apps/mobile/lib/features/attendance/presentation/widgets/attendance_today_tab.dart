@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../widgets/attendance_clock_card.dart';
-import '../widgets/attendance_wfh_break_card.dart';
 
 class AttendanceTodayTab extends StatelessWidget {
   const AttendanceTodayTab({super.key});
@@ -12,10 +11,9 @@ class AttendanceTodayTab extends StatelessWidget {
       padding: EdgeInsets.all(16.w),
       child: Column(
         children: [
+          // P0-6 (2026-12-04): Break card removed — backend deleted the
+          // break endpoints (non-persisting stubs). Clock card only.
           const AttendanceClockCard(),
-          SizedBox(height: 16.h),
-          // P5 — WFH toggle + Break Tracker (hidden when not clocked in)
-          const AttendanceWfhBreakCard(),
         ],
       ),
     );

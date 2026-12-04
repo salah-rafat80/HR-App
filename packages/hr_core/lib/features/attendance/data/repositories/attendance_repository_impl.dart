@@ -114,13 +114,6 @@ class AttendanceRepositoryImpl implements AttendanceRepository {
         accuracy: accuracy,
       );
 
-  @override
-  Future<void> updateTodayMode(AttendanceStatus mode) =>
-      _delegate.updateTodayMode(mode);
-
-  @override
-  Future<void> startBreak() => _delegate.startBreak();
-
-  @override
-  Future<void> endBreak() => _delegate.endBreak();
+  // P0-6 (2026-12-04): startBreak/endBreak removed — backend deleted
+  // the break endpoints.
 }

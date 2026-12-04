@@ -231,18 +231,6 @@ class ApiAttendanceRepositoryImpl implements AttendanceRepository {
         .toList(growable: false);
   }
 
-  @override
-  Future<void> updateTodayMode(AttendanceStatus mode) async {
-    await dio.patch('/attendance/today/mode', data: {'mode': mode.name});
-  }
-
-  @override
-  Future<void> startBreak() async {
-    await dio.post('/attendance/break/start');
-  }
-
-  @override
-  Future<void> endBreak() async {
-    await dio.post('/attendance/break/end');
-  }
+  // P0-6 (2026-12-04): startBreak/endBreak removed — backend deleted
+  // POST /attendance/break/start and /attendance/break/end.
 }

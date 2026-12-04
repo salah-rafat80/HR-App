@@ -85,30 +85,6 @@ class Sidebar extends StatelessWidget {
                     route: AppRoutes.teamKpi,
                     isWide: isWide,
                   ),
-                  if (role == UserRole.manager ||
-                      role == UserRole.hrAdmin ||
-                      role == UserRole.superAdmin) ...[
-                    const SizedBox(height: 16),
-                    if (isWide)
-                      const Padding(
-                        padding: EdgeInsets.only(left: 12, bottom: 8),
-                        child: Text(
-                          'RECRUITMENT',
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.grey,
-                          ),
-                        ),
-                      ),
-                    NavItem(
-                      icon: Iconsax.people,
-                      activeIcon: Iconsax.people_copy,
-                      label: 'Pipeline',
-                      route: AppRoutes.recruitment,
-                      isWide: isWide,
-                    ),
-                  ],
                   if (role == UserRole.hr ||
                       role == UserRole.hrAdmin ||
                       role == UserRole.superAdmin) ...[
@@ -137,20 +113,6 @@ class Sidebar extends StatelessWidget {
                       activeIcon: Icons.assessment,
                       label: 'HR Reports',
                       route: AppRoutes.hrReports,
-                      isWide: isWide,
-                    ),
-                    NavItem(
-                      icon: Iconsax.user_add,
-                      activeIcon: Iconsax.user_add_copy,
-                      label: 'Onboarding',
-                      route: AppRoutes.onboarding,
-                      isWide: isWide,
-                    ),
-                    NavItem(
-                      icon: Iconsax.user_minus,
-                      activeIcon: Iconsax.user_minus_copy,
-                      label: 'Offboarding',
-                      route: AppRoutes.offboarding,
                       isWide: isWide,
                     ),
                     NavItem(

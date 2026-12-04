@@ -2,7 +2,7 @@
   
 # 🚀 Smart HR SaaS System
 
-**An Enterprise-Grade Multi-Tenant HR & Workforce Management Platform**
+**An HR & Workforce Management Platform**
 
 💙 **Flutter** • 🎯 **Dart** • 🐈 **NestJS** • 🏗️ **Clean Architecture**
 
@@ -13,10 +13,10 @@
 
 ## 🌟 Overview
 
-The **Smart HR System** is a next-generation Software-as-a-Service (SaaS) tailored specifically for large-scale operations and manufacturing facilities. Built upon a powerful multi-tenancy architecture, it provides a highly polished, premium user experience while ensuring strict compliance with operational logic and localized labor laws.
+The **Smart HR System** is a Software-as-a-Service (SaaS) tailored specifically for large-scale operations and manufacturing facilities. It provides a highly polished, premium user experience while ensuring strict compliance with operational logic and localized labor laws.
 
 ### 🔥 Why Smart HR?
-- **Level 5 Automation:** Minimize manual HR intervention. From attendance reconciliation to payroll runs, the system automates the heavy lifting.
+- **Level 5 Automation:** Minimize manual HR intervention. From attendance reconciliation to leave approval flows, the system automates the heavy lifting.
 - **Premium User Experience:** Fluid animations, a stunning "Slate & Royal Blue" color scheme, and fully localized RTL (Arabic) support.
 - **Role-Based Workflows:** Seamlessly tiered approval structures connecting Employees, Supervisors, HR Admins, and C-Level Executives.
 
@@ -33,7 +33,7 @@ A buttery-smooth Flutter mobile application designed for the workforce on the go
 ### 2. Web Portal (Management Dashboard)
 A comprehensive admin panel built with Flutter Web for HR professionals and Executives.
 - **Executive Dashboard:** Macro-level insights, headcount trends, and overall team KPIs.
-- **Approvals & Payroll:** Centralized Kanban-style pipelines for recruitments, and robust payroll automation.
+- **Approvals & Payroll:** Centralized approval queues and payroll runs.
 - **System Configuration:** Manage roles, leaves, company branches, and integrations.
 
 ---
@@ -65,10 +65,8 @@ hr_app_demo/
 | Module | Description |
 |--------|-------------|
 | **Attendance** | Real-time GPS/Biometric tracking with automated *Late*, *Present*, and *Absent* state calculation. |
-| **Recruitment** | Drag-and-drop Kanban board for managing the entire hiring pipeline. |
 | **Team KPIs** | Interactive tracking and scoring for individual and departmental performance metrics. |
 | **Approvals** | Multi-tier approval flows (e.g., Supervisor → HR Admin) for seamless request resolution. |
-| **Off/Onboarding** | Automated checklists and workflow progression for new hires and exiting staff. |
 
 ---
 

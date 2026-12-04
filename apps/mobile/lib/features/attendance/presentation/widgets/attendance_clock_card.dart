@@ -324,9 +324,6 @@ class _AttendanceClockCardState extends State<AttendanceClockCard> {
   }
 
   Color _getGradientStartColor(AttendanceLoaded state) {
-    if (state.isWfh) return Colors.indigo.shade400;
-    if (state.isOnBreak) return Colors.amber.shade600;
-
     final isClockedIn = state.todayStatus.clockInTime != null &&
         state.todayStatus.clockOutTime == null;
     if (isClockedIn) return AppColors.primary;
@@ -338,9 +335,6 @@ class _AttendanceClockCardState extends State<AttendanceClockCard> {
   }
 
   Color _getGradientEndColor(AttendanceLoaded state) {
-    if (state.isWfh) return Colors.indigo.shade800;
-    if (state.isOnBreak) return Colors.orange.shade800;
-
     final isClockedIn = state.todayStatus.clockInTime != null &&
         state.todayStatus.clockOutTime == null;
     if (isClockedIn) return const Color(0xFF074740);
