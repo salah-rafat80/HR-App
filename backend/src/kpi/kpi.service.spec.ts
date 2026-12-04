@@ -2,7 +2,11 @@ import { KpiService, TeamMember } from './kpi.service';
 import { CompanyTimeService } from '../common/time/company-time.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { EventsGateway } from '../events/events/events.gateway';
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import {
+  ForbiddenException,
+  NotFoundException,
+  BadRequestException,
+} from '@nestjs/common';
 import { Kpi, KpiQuarterScore, User } from '@prisma/client';
 
 interface UserReportRecord {
@@ -14,7 +18,7 @@ interface SelectedUser {
   name: string;
   title: string | null;
   department: string | null;
-  kpis: { currentValue: number; targetValue: number }[];
+  kpis: { managerRatingPercent: number | null }[];
 }
 
 interface MockLeaveItem {
@@ -84,7 +88,8 @@ describe('KpiService', () => {
   let prismaMock: MockPrisma;
 
   const eventsMock = {
-    emitEntityUpdated: jest.fn<void, [string, string, unknown]>(),
+    emitToUser: jest.fn<void, [string, string, unknown]>(),
+    emitEntityUpdatedToRoles: jest.fn(),
   };
 
   beforeEach(() => {
@@ -128,6 +133,8 @@ describe('KpiService', () => {
           departmentObjective: 'Objective',
           targetValue: 100,
           currentValue: 80,
+          managerRatingPercent: null,
+          managerRatedAt: null,
           selfAssessmentText: null,
           hasEvidence: false,
           createdAt: new Date(),
@@ -156,10 +163,33 @@ describe('KpiService', () => {
   });
 
   describe('getOverallQuarterScore', () => {
-    it('returns { overallScore: 0.0 } when no KPIs exist', async () => {
+    it('returns pending state (never 0) when no KPIs exist', async () => {
       prismaMock.kpi.findMany.mockResolvedValue([]);
       const res = await service.getOverallQuarterScore('user-123');
-      expect(res).toEqual({ overallScore: 0.0 });
+      expect(res).toEqual({
+        overallScore: null,
+        status: 'no_kpis',
+        ratedCount: 0,
+        totalCount: 0,
+      });
+    });
+
+    it('returns pending_manager_rating when any KPI has no manager rating', async () => {
+      prismaMock.kpi.findMany.mockResolvedValue([
+        {
+          managerRatingPercent: 80,
+        } as unknown as Kpi,
+        {
+          managerRatingPercent: null,
+        } as unknown as Kpi,
+      ]);
+      const res = await service.getOverallQuarterScore('user-123');
+      expect(res).toEqual({
+        overallScore: null,
+        status: 'pending_manager_rating',
+        ratedCount: 1,
+        totalCount: 2,
+      });
     });
 
     it('calculates average score correctly', async () => {
@@ -172,6 +202,8 @@ describe('KpiService', () => {
           departmentObjective: 'do1',
           targetValue: 100,
           currentValue: 50,
+          managerRatingPercent: null,
+          managerRatedAt: null,
           selfAssessmentText: null,
           hasEvidence: false,
           createdAt: new Date(),
@@ -185,6 +217,8 @@ describe('KpiService', () => {
           departmentObjective: 'do2',
           targetValue: 100,
           currentValue: 100,
+          managerRatingPercent: 100,
+          managerRatedAt: new Date(),
           selfAssessmentText: null,
           hasEvidence: false,
           createdAt: new Date(),
@@ -193,7 +227,12 @@ describe('KpiService', () => {
       ];
       prismaMock.kpi.findMany.mockResolvedValue(mockKpis);
       const res = await service.getOverallQuarterScore('user-123');
-      expect(res).toEqual({ overallScore: 0.75 });
+      expect(res).toEqual({
+        overallScore: 0.75,
+        status: 'ready',
+        ratedCount: 2,
+        totalCount: 2,
+      });
     });
   });
 
@@ -233,7 +272,7 @@ describe('KpiService', () => {
           name: 'Emp One',
           title: 'Dev',
           department: 'IT',
-          kpis: [{ targetValue: 100, currentValue: 90 }],
+          kpis: [{ managerRatingPercent: 90 }],
         },
       ];
 
@@ -288,7 +327,7 @@ describe('KpiService', () => {
           name: 'Emp One',
           title: 'Dev',
           department: 'IT',
-          kpis: [{ targetValue: 100, currentValue: 90 }],
+          kpis: [{ managerRatingPercent: 90 }],
         },
         {
           id: 'emp-2',
@@ -327,7 +366,7 @@ describe('KpiService', () => {
         name: 'Emp Two',
         title: 'QA',
         department: 'IT',
-        kpiScorePercent: 0,
+        kpiScorePercent: null,
         leaveStatus: 'wfh',
       });
 
@@ -355,6 +394,8 @@ describe('KpiService', () => {
         departmentObjective: 'do',
         targetValue: 100,
         currentValue: 50,
+        managerRatingPercent: null,
+        managerRatedAt: null,
         selfAssessmentText: null,
         hasEvidence: false,
         createdAt: new Date(),
@@ -380,6 +421,84 @@ describe('KpiService', () => {
     });
   });
 
+  describe('rateKpiByManager (P0-10)', () => {
+    const ratedKpi = (overrides: Partial<Kpi> = {}): Kpi =>
+      ({
+        id: 'kpi-1',
+        userId: 'emp-1',
+        title: 't',
+        description: 'd',
+        departmentObjective: 'do',
+        targetValue: 100,
+        currentValue: 50,
+        managerRatingPercent: null,
+        managerRatedAt: null,
+        selfAssessmentText: null,
+        hasEvidence: false,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        ...overrides,
+      }) as Kpi;
+
+    it('lets the reporting-chain manager rate and stores the rating', async () => {
+      prismaMock.kpi.findUnique.mockResolvedValue(ratedKpi());
+      prismaMock.user.findMany.mockResolvedValueOnce([{ id: 'emp-1' }]);
+      prismaMock.user.findMany.mockResolvedValueOnce([]);
+      prismaMock.kpi.update.mockResolvedValue(
+        ratedKpi({ managerRatingPercent: 85 }),
+      );
+
+      const res = await service.rateKpiByManager(
+        'mgr-1',
+        'manager',
+        'kpi-1',
+        85,
+      );
+
+      expect(prismaMock.kpi.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'kpi-1' },
+          data: expect.objectContaining({ managerRatingPercent: 85 }),
+        }),
+      );
+      expect(res.managerRatingPercent).toBe(85);
+    });
+
+    it('forbids rating by someone outside the reporting chain', async () => {
+      prismaMock.kpi.findUnique.mockResolvedValue(ratedKpi());
+      prismaMock.user.findMany.mockResolvedValue([]);
+
+      await expect(
+        service.rateKpiByManager('outsider', 'manager', 'kpi-1', 85),
+      ).rejects.toThrow(ForbiddenException);
+    });
+
+    it('rejects a rating outside 0-100', async () => {
+      prismaMock.kpi.findUnique.mockResolvedValue(ratedKpi());
+
+      await expect(
+        service.rateKpiByManager('mgr-1', 'manager', 'kpi-1', 101),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('submitSelfAssessment no longer inflates currentValue', async () => {
+      const kpi = ratedKpi({ currentValue: 50 });
+      prismaMock.kpi.findUnique.mockResolvedValue(kpi);
+      prismaMock.kpi.update.mockResolvedValue({
+        ...kpi,
+        selfAssessmentText: 'did the work',
+      });
+
+      await service.submitSelfAssessment('emp-1', 'kpi-1', 'did the work');
+
+      expect(prismaMock.kpi.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: { selfAssessmentText: 'did the work' },
+        }),
+      );
+    });
+  });
+
   describe('assignKpi', () => {
     it('forbids assigning KPI to employee outside reporting chain for non-HR manager', async () => {
       const targetUser: User = {
@@ -389,6 +508,7 @@ describe('KpiService', () => {
         password: 'p',
         name: 'Target',
         role: 'employee',
+        tokenVersion: 0,
         department: null,
         title: null,
         managerId: 'other-mgr',
