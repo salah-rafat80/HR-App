@@ -1,9 +1,9 @@
 import '../../domain/entities/org_chart_entities.dart';
 import '../../domain/repositories/org_chart_repository.dart';
-import '../datasources/fake_org_chart_datasource.dart';
+import '../datasources/org_chart_datasource.dart';
 
 class OrgChartRepositoryImpl implements OrgChartRepository {
-  final FakeOrgChartDataSource _dataSource;
+  final OrgChartDataSource _dataSource;
 
   OrgChartRepositoryImpl(this._dataSource);
 

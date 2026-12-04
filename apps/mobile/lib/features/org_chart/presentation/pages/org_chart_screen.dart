@@ -29,14 +29,31 @@ class OrgChartScreen extends StatelessWidget {
             if (state is OrgChartLoading) {
               return const Center(child: CircularProgressIndicator());
             } else if (state is OrgChartLoaded) {
-              if (state.rootNode == null) {
+              if (state.roots.isEmpty) {
                 return Center(child: Text('No organizational data found.', style: TextStyle(color: AppColors.textSecondary)));
               }
               return SingleChildScrollView(
-                child: _buildTreeView(state.rootNode!, state.childrenMap, 0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: state.roots
+                      .map((r) => _buildTreeView(r, state.childrenMap, 0))
+                      .toList(),
+                ),
               );
             } else if (state is OrgChartError) {
-              return Center(child: Text(state.message, style: const TextStyle(color: Colors.red)));
+              return Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(state.message, style: const TextStyle(color: Colors.red), textAlign: TextAlign.center),
+                    const SizedBox(height: 12),
+                    ElevatedButton(
+                      onPressed: () => context.read<OrgChartCubit>().fetchData(),
+                      child: const Text('Retry'),
+                    ),
+                  ],
+                ),
+              );
             }
             return const SizedBox.shrink();
           },
@@ -47,6 +64,7 @@ class OrgChartScreen extends StatelessWidget {
 
   Widget _buildTreeView(OrgNode node, Map<String, List<OrgNode>> childrenMap, int depth) {
     final children = childrenMap[node.id] ?? [];
+    final subtitle = _subtitle(node);
     
     if (children.isEmpty) {
       return Padding(
@@ -57,7 +75,7 @@ class OrgChartScreen extends StatelessWidget {
             child: Icon(AppIcons.profile, color: AppColors.primary),
           ),
           title: Text(node.employeeName, style: const TextStyle(fontWeight: FontWeight.bold)),
-          subtitle: Text('${node.title} • ${node.department}'),
+          subtitle: subtitle.isEmpty ? null : Text(subtitle),
         ),
       );
     }
@@ -73,10 +91,17 @@ class OrgChartScreen extends StatelessWidget {
             child: const Icon(AppIcons.profile, color: Colors.white),
           ),
           title: Text(node.employeeName, style: const TextStyle(fontWeight: FontWeight.bold)),
-          subtitle: Text('${node.title} • ${node.department}'),
+          subtitle: subtitle.isEmpty ? null : Text(subtitle),
           children: children.map((c) => _buildTreeView(c, childrenMap, depth + 1)).toList(),
         ),
       ),
     );
+  }
+
+  String _subtitle(OrgNode node) {
+    final parts = [node.title, node.department, node.role ?? '']
+        .where((s) => s.trim().isNotEmpty)
+        .toList();
+    return parts.join(' • ');
   }
 }
