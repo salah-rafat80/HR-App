@@ -85,6 +85,13 @@ class Sidebar extends StatelessWidget {
                     route: AppRoutes.teamKpi,
                     isWide: isWide,
                   ),
+                  NavItem(
+                    icon: Icons.school_outlined,
+                    activeIcon: Icons.school,
+                    label: 'Training',
+                    route: AppRoutes.training,
+                    isWide: isWide,
+                  ),
                   if (role == UserRole.manager ||
                       role == UserRole.hrAdmin ||
                       role == UserRole.superAdmin) ...[

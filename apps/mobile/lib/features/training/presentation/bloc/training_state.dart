@@ -13,11 +13,13 @@ class TrainingLoading extends TrainingState {}
 
 class TrainingLoaded extends TrainingState {
   final List<TrainingCourse> availableCourses;
-  final List<TrainingCourse> myEnrollments;
+  final List<TrainingEnrollment> myEnrollments;
   final List<Certification> certifications;
   final List<TrainingCourse> pendingMandatory;
   final bool isEnrolling;
   final String? enrollError;
+  final bool isUpdatingProgress;
+  final String? progressError;
 
   const TrainingLoaded({
     required this.availableCourses,
@@ -26,15 +28,19 @@ class TrainingLoaded extends TrainingState {
     required this.pendingMandatory,
     this.isEnrolling = false,
     this.enrollError,
+    this.isUpdatingProgress = false,
+    this.progressError,
   });
 
   TrainingLoaded copyWith({
     List<TrainingCourse>? availableCourses,
-    List<TrainingCourse>? myEnrollments,
+    List<TrainingEnrollment>? myEnrollments,
     List<Certification>? certifications,
     List<TrainingCourse>? pendingMandatory,
     bool? isEnrolling,
     String? enrollError,
+    bool? isUpdatingProgress,
+    String? progressError,
   }) {
     return TrainingLoaded(
       availableCourses: availableCourses ?? this.availableCourses,
@@ -43,11 +49,13 @@ class TrainingLoaded extends TrainingState {
       pendingMandatory: pendingMandatory ?? this.pendingMandatory,
       isEnrolling: isEnrolling ?? this.isEnrolling,
       enrollError: enrollError,
+      isUpdatingProgress: isUpdatingProgress ?? this.isUpdatingProgress,
+      progressError: progressError,
     );
   }
 
   @override
-  List<Object?> get props => [availableCourses, myEnrollments, certifications, pendingMandatory, isEnrolling, enrollError];
+  List<Object?> get props => [availableCourses, myEnrollments, certifications, pendingMandatory, isEnrolling, enrollError, isUpdatingProgress, progressError];
 }
 
 class TrainingError extends TrainingState {

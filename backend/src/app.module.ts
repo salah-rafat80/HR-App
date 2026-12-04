@@ -17,6 +17,7 @@ import { HrReportsModule } from './hr-reports/hr-reports.module';
 import { CompanyTimeModule } from './common/time/company-time.module';
 import { CommunicationModule } from './communication/communication.module';
 import { NotificationModule } from './notifications/notification.module';
+import { TrainingModule } from './training/training.module';
 import { ConfigModule } from '@nestjs/config';
 
 @Module({
@@ -42,6 +43,7 @@ import { ConfigModule } from '@nestjs/config';
     HrReportsModule,
     CommunicationModule,
     NotificationModule,
+    TrainingModule,
   ],
   controllers: [AppController],
   providers: [
