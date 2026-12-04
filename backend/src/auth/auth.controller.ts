@@ -43,6 +43,16 @@ export class AuthController {
   }
 
   @UseGuards(JwtAuthGuard)
+  @HttpCode(HttpStatus.OK)
+  @Post('logout')
+  logout(@Request() req: AuthenticatedRequest) {
+    // P0-3: real logout — revokes the current access + refresh tokens
+    // server-side (token version bump). The client must also discard its
+    // stored tokens, but they stop working either way.
+    return this.authService.logout(req.user.userId);
+  }
+
+  @UseGuards(JwtAuthGuard)
   @Get('me')
   getMe(@Request() req: AuthenticatedRequest) {
     return this.authService.getMe(req.user.userId);

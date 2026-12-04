@@ -19,8 +19,35 @@ interface RefreshTokenClaims {
   tokenType: string;
   aud: string;
   iss: string;
+  // P0-3: token version carried by every issued token. Must match the
+  // user's current User.tokenVersion or the token is revoked.
+  tv?: number;
   iat?: number;
 }
+
+interface AccessTokenClaims {
+  sub: string;
+  tokenType: string;
+  aud: string;
+  iss: string;
+  tv?: number;
+  iat?: number;
+}
+
+export interface SocketPrincipal {
+  userId: string;
+  role: string;
+}
+
+/**
+ * P0-3: refresh-token lifetime. 7 days (was 30) bounds how long a stolen
+ * refresh token stays usable, while weekly re-login is acceptable for an
+ * internal HR app. Refresh tokens rotate on every use, so a stolen token
+ * also stops working as soon as the legitimate user refreshes. Access
+ * tokens stay short-lived (8h, JwtModule config) and are revoked via
+ * tokenVersion, not by lifetime.
+ */
+const REFRESH_TOKEN_TTL = '7d';
 
 @Injectable()
 export class AuthService {
@@ -118,6 +145,7 @@ export class AuthService {
       tokenType: 'access',
       aud: 'hr-app-access',
       iss: 'hr-app-api',
+      tv: user.tokenVersion,
     };
 
     const accessToken = this.jwtService.sign(accessPayload);
@@ -131,10 +159,11 @@ export class AuthService {
         tokenType: 'refresh',
         aud: 'hr-app-refresh',
         iss: 'hr-app-api',
+        tv: user.tokenVersion,
       };
       refreshToken = this.jwtService.sign(refreshPayload, {
         secret: refreshSecret,
-        expiresIn: '30d',
+        expiresIn: REFRESH_TOKEN_TTL,
       });
     } else {
       console.warn(
@@ -203,6 +232,11 @@ export class AuthService {
       );
     }
 
+    // P0-3: revocation check — the refresh token is dead if the user's
+    // token version has moved on (logout / password reset). Tokens issued
+    // before token versions existed carry no tv claim and are rejected.
+    this.assertTokenVersionMatches(payload.tv, user.tokenVersion);
+
     // Password-change invalidation check
     if (user.passwordChangedAt && payload.iat) {
       const pwdChangeTime = user.passwordChangedAt.getTime();
@@ -221,6 +255,7 @@ export class AuthService {
       tokenType: 'access',
       aud: 'hr-app-access',
       iss: 'hr-app-api',
+      tv: user.tokenVersion,
     };
 
     const newAccessToken = this.jwtService.sign(accessPayload);
@@ -230,8 +265,9 @@ export class AuthService {
         tokenType: 'refresh',
         aud: 'hr-app-refresh',
         iss: 'hr-app-api',
+        tv: user.tokenVersion,
       },
-      { secret: refreshSecret, expiresIn: '30d' },
+      { secret: refreshSecret, expiresIn: REFRESH_TOKEN_TTL },
     );
 
     return {
@@ -246,6 +282,88 @@ export class AuthService {
         isActive: user.isActive,
       },
     };
+  }
+
+  /**
+   * P0-3: real logout. Bumps the user's token version, which instantly
+   * revokes the current access token, the current refresh token, and every
+   * other token ever issued to this user (all sessions/devices). The client
+   * must also discard its stored tokens; the server no longer accepts them
+   * either way.
+   */
+  async logout(userId: string) {
+    if (!userId) {
+      throw new UnauthorizedException('User ID is required');
+    }
+    await this.revokeAllTokens(userId);
+    return { success: true, message: 'Logged out successfully' };
+  }
+
+  /**
+   * P0-3: single revocation mechanism shared by logout and admin password
+   * reset. One integer bump invalidates all tokens for the user; no
+   * revocation list to maintain or expire.
+   */
+  async revokeAllTokens(userId: string): Promise<void> {
+    try {
+      await this.prisma.user.update({
+        where: { id: userId },
+        data: { tokenVersion: { increment: 1 } },
+      });
+    } catch {
+      throw new UnauthorizedException('User not found');
+    }
+  }
+
+  /**
+   * P0-2: verifies a socket handshake token. Same checks as the HTTP path:
+   * valid access-token claims, active user, matching token version.
+   * Throws UnauthorizedException on any failure; the gateway disconnects.
+   */
+  async verifySocketToken(token: string): Promise<SocketPrincipal> {
+    if (!token || typeof token !== 'string') {
+      throw new UnauthorizedException('Socket access token is required');
+    }
+
+    let payload: AccessTokenClaims;
+    try {
+      payload = this.jwtService.verify<AccessTokenClaims>(token, {
+        audience: 'hr-app-access',
+        issuer: 'hr-app-api',
+      });
+    } catch {
+      throw new UnauthorizedException('Invalid or expired access token');
+    }
+
+    if (
+      !payload ||
+      !payload.sub ||
+      payload.tokenType !== 'access' ||
+      payload.aud !== 'hr-app-access' ||
+      payload.iss !== 'hr-app-api'
+    ) {
+      throw new UnauthorizedException('Invalid access token claims');
+    }
+
+    const user = await this.prisma.user.findUnique({
+      where: { id: payload.sub },
+      select: { id: true, role: true, isActive: true, tokenVersion: true },
+    });
+    if (!user || user.isActive === false) {
+      throw new UnauthorizedException('User not found or inactive');
+    }
+    this.assertTokenVersionMatches(payload.tv, user.tokenVersion);
+
+    return { userId: user.id, role: user.role };
+  }
+
+  private assertTokenVersionMatches(
+    tokenVersion: number | undefined,
+    currentVersion: number,
+  ): void {
+    if (tokenVersion === undefined || tokenVersion !== currentVersion) {
+      throw new UnauthorizedException('Token has been revoked');
+    }
   }
 
   async getMe(userId: string) {

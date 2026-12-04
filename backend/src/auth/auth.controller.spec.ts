@@ -4,11 +4,16 @@ import { AuthService } from './auth.service';
 
 describe('AuthController', () => {
   let controller: AuthController;
-  let authService: { login: jest.Mock; updateFcmToken: jest.Mock };
+  let authService: {
+    login: jest.Mock;
+    logout: jest.Mock;
+    updateFcmToken: jest.Mock;
+  };
 
   beforeEach(async () => {
     authService = {
       login: jest.fn(),
+      logout: jest.fn(),
       updateFcmToken: jest.fn(),
     };
 
@@ -53,6 +58,19 @@ describe('AuthController', () => {
       'user-A-uuid',
       'new-fcm-token-for-user-A',
     );
+    expect(res.success).toBe(true);
+  });
+
+  it('3. logout revokes the authenticated user only', async () => {
+    authService.logout.mockResolvedValue({ success: true });
+
+    const req = {
+      user: { userId: 'user-A-uuid', role: 'employee' },
+    };
+
+    const res = (await controller.logout(req)) as { success: boolean };
+
+    expect(authService.logout).toHaveBeenCalledWith('user-A-uuid');
     expect(res.success).toBe(true);
   });
 });
