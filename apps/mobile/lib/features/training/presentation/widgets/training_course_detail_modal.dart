@@ -21,7 +21,9 @@ class TrainingCourseDetailModal extends StatelessWidget {
         
         final currentCourse = state.availableCourses.firstWhere(
           (c) => c.id == course.id, 
-          orElse: () => state.myEnrollments.firstWhere((c) => c.id == course.id, orElse: () => course)
+          orElse: () => state.myEnrollments
+              .map((e) => e.course)
+              .firstWhere((c) => c.id == course.id, orElse: () => course),
         );
 
         return Padding(
@@ -38,7 +40,10 @@ class TrainingCourseDetailModal extends StatelessWidget {
                   child: Chip(label: Text('mandatory'.tr(), style: const TextStyle(color: Colors.white)), backgroundColor: AppColors.error),
                 ),
               SizedBox(height: 16.h),
-              Text('duration_hours'.tr(namedArgs: {'hours': currentCourse.durationHours.toString()}), style: TextStyle(fontSize: 14.sp)),
+              if (currentCourse.description != null)
+                Text(currentCourse.description!, style: TextStyle(fontSize: 14.sp)),
+              SizedBox(height: 8.h),
+              Text('duration_days'.tr(namedArgs: {'days': currentCourse.durationDays.toString()}), style: TextStyle(fontSize: 14.sp)),
               SizedBox(height: 24.h),
               ElevatedButton(
                 onPressed: currentCourse.isEnrolled || state.isEnrolling ? null : () {

@@ -43,6 +43,10 @@ import 'package:hr_core/features/communication/data/datasources/communication_da
 import 'package:hr_core/features/communication/data/repositories/communication_repository_impl.dart';
 import 'package:hr_core/features/admin/domain/repositories/hr_report_repository.dart';
 import 'package:hr_core/features/admin/data/repositories/hr_report_repository_impl.dart';
+import 'package:hr_core/features/training/data/datasources/api_training_datasource.dart';
+import 'package:hr_core/features/training/data/datasources/training_datasource.dart';
+import 'package:hr_core/features/training/data/repositories/training_repository_impl.dart';
+import 'package:hr_core/features/training/domain/repositories/training_repository.dart';
 
 import 'package:hr_core/core/services/token_storage.dart';
 import '../bloc/session_cubit.dart';
@@ -115,6 +119,15 @@ Future<void> initDI({String? overrideBaseUrl}) async {
 
   getIt.registerLazySingleton<AnnouncementRepository>(
     () => AnnouncementRepositoryImpl(dataSource: getIt<AnnouncementDataSource>()),
+  );
+
+  // Training (real API — no fake data)
+  getIt.registerLazySingleton<TrainingDataSource>(
+    () => ApiTrainingDataSource(dio: getIt<Dio>()),
+  );
+
+  getIt.registerLazySingleton<TrainingRepository>(
+    () => TrainingRepositoryImpl(getIt<TrainingDataSource>()),
   );
 
   getIt.registerLazySingleton<CommunicationDataSource>(

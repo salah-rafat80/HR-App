@@ -15,6 +15,7 @@ import '../../features/approvals/presentation/bloc/overtime_approvals_cubit.dart
 import '../../features/reports/presentation/pages/hr_reports_screen.dart';
 import '../../features/reports/presentation/bloc/hr_reports_cubit.dart';
 import '../../features/team_kpi/presentation/pages/team_kpi_screen.dart';
+import '../../features/training/presentation/pages/training_screen.dart';
 import '../../features/payroll/presentation/pages/payroll_screen.dart';
 import '../../features/recruitment/presentation/pages/recruitment_screen.dart';
 import '../../features/onboarding/presentation/pages/onboarding_screen.dart';
@@ -154,6 +155,11 @@ class AppRouter {
             path: AppRoutes.teamKpi,
             parentNavigatorKey: _shellNavigatorKey,
             builder: (context, state) => const TeamKpiScreen(),
+          ),
+          GoRoute(
+            path: AppRoutes.training,
+            parentNavigatorKey: _shellNavigatorKey,
+            builder: (context, state) => const TrainingScreen(),
           ),
           GoRoute(
             path: AppRoutes.payroll,

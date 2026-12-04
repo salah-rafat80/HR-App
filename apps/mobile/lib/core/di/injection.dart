@@ -23,7 +23,8 @@ import '../../features/appraisal/presentation/bloc/appraisal_cubit.dart';
 import 'package:hr_core/features/payroll/data/datasources/api_payroll_repository_impl.dart';
 import 'package:hr_core/features/payroll/domain/repositories/payroll_repository.dart';
 import '../../features/payroll/presentation/bloc/payroll_cubit.dart';
-import 'package:hr_core/features/training/data/datasources/fake_training_datasource.dart';
+import 'package:hr_core/features/training/data/datasources/api_training_datasource.dart';
+import 'package:hr_core/features/training/data/datasources/training_datasource.dart';
 import 'package:hr_core/features/training/data/repositories/training_repository_impl.dart';
 import 'package:hr_core/features/training/domain/repositories/training_repository.dart';
 import '../../features/training/presentation/bloc/training_cubit.dart';
@@ -120,7 +121,9 @@ Future<void> initDI({String? overrideBaseUrl}) async {
 
   // Data Sources (Singletons for state sync)
   getIt.registerLazySingleton(() => FakeHomeDataSource());
-  getIt.registerLazySingleton(() => FakeTrainingDataSource());
+  getIt.registerLazySingleton<TrainingDataSource>(
+    () => ApiTrainingDataSource(dio: getIt<Dio>()),
+  );
   getIt.registerLazySingleton(() => FakeItRequestDataSource());
   getIt.registerLazySingleton(() => FakeSystemConfigDataSource());
   getIt.registerLazySingleton(() => ApiSystemConfigDataSource(dio: getIt<Dio>()));
@@ -164,7 +167,7 @@ Future<void> initDI({String? overrideBaseUrl}) async {
   getIt.registerLazySingleton<SystemConfigRepository>(
       () => SystemConfigRepositoryImpl(getIt<FakeSystemConfigDataSource>(), getIt<ApiSystemConfigDataSource>()));
   getIt.registerLazySingleton<TrainingRepository>(
-      () => TrainingRepositoryImpl(getIt<FakeTrainingDataSource>()));
+      () => TrainingRepositoryImpl(getIt<TrainingDataSource>()));
 
   // Cubits
   getIt.registerLazySingleton(() => AttendanceCubit(getIt<AttendanceRepository>(), getIt<io.Socket>()));

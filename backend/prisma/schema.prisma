@@ -60,6 +60,12 @@ enum OvertimeSessionStatus {
   cancelled
 }
 
+enum TrainingEnrollmentStatus {
+  enrolled
+  in_progress
+  completed
+}
+
 generator client {
   provider        = "prisma-client-js"
   previewFeatures = ["driverAdapters"]
@@ -108,6 +114,7 @@ model User {
   bonusNotices             BonusNotice[]
   auditLogs                AuditLog[]                @relation("AuditActor")
   notifications            Notification[]
+  trainingEnrollments      TrainingEnrollment[]
 
   createdAt         DateTime       @default(now()) @db.Timestamptz(3)
   updatedAt         DateTime       @updatedAt @db.Timestamptz(3)
@@ -511,8 +518,33 @@ model BonusNotice {
 }
 
 model TrainingCourse {
-  id        String   @id @default(uuid())
-  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  id           String   @id @default(uuid())
+  title        String
+  description  String?
+  category     String?
+  durationDays Int      @default(7)
+  isActive     Boolean  @default(true)
+  isMandatory  Boolean  @default(false)
+  enrollments  TrainingEnrollment[]
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @db.Timestamptz(3)
+}
+
+model TrainingEnrollment {
+  id          String                   @id @default(uuid())
+  userId      String
+  user        User                     @relation(fields: [userId], references: [id])
+  courseId    String
+  course      TrainingCourse           @relation(fields: [courseId], references: [id])
+  status      TrainingEnrollmentStatus @default(enrolled)
+  progress    Int                      @default(0)
+  completedAt DateTime?                @db.Timestamptz(3)
+  createdAt   DateTime                 @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime                 @updatedAt @db.Timestamptz(3)
+
+  @@unique([userId, courseId])
+  @@index([userId])
+  @@index([courseId])
 }
 
 model JobRequisition {

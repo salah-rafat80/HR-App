@@ -47,7 +47,7 @@ class TrainingBrowseTab extends StatelessWidget {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       _getCategoryChip(course.category),
-                      Text('duration_hours'.tr(namedArgs: {'hours': course.durationHours.toString()}), style: TextStyle(fontSize: 12.sp)),
+                      Text('duration_days'.tr(namedArgs: {'days': course.durationDays.toString()}), style: TextStyle(fontSize: 12.sp)),
                     ],
                   ),
                 ),
