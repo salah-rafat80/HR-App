@@ -15,9 +15,13 @@ import { PayrollModule } from './payroll/payroll.module';
 import { OvertimeModule } from './overtime/overtime.module';
 import { HrReportsModule } from './hr-reports/hr-reports.module';
 import { CompanyTimeModule } from './common/time/company-time.module';
+import { CommunicationModule } from './communication/communication.module';
+import { NotificationModule } from './notifications/notification.module';
+import { ConfigModule } from '@nestjs/config';
 
 @Module({
   imports: [
+    ConfigModule.forRoot({ isGlobal: true }),
     CompanyTimeModule,
     ThrottlerModule.forRoot([
       {
@@ -36,6 +40,8 @@ import { CompanyTimeModule } from './common/time/company-time.module';
     PayrollModule,
     OvertimeModule,
     HrReportsModule,
+    CommunicationModule,
+    NotificationModule,
   ],
   controllers: [AppController],
   providers: [
