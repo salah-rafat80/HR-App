@@ -1,4 +1,4 @@
-import { PrismaClient } from '@prisma/client';
+import { PrismaClient, LeaveType } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import { Pool } from 'pg';
 import { PrismaPg } from '@prisma/adapter-pg';
@@ -7,31 +7,128 @@ const pool = new Pool({ connectionString: process.env.DATABASE_URL });
 const adapter = new PrismaPg(pool);
 const prisma = new PrismaClient({ adapter });
 
+/**
+ * P0-1: NO plaintext password may appear in this file (or anywhere in the
+ * repo). Every seed password comes from an environment variable, read only
+ * here, in the local seed script. The script fails fast — before any
+ * database write — if a required variable is missing.
+ *
+ * Required variables (local/dev only, set them in backend/.env — never
+ * commit that file):
+ *   SEED_COMMON_PASSWORD            — shared by the 8 demo users below
+ *                                     (hr@, manager@, teamlead@,
+ *                                     employee@, emp2-6@demo.com)
+ *   SEED_TEST_EMP_001_PASSWORD ... SEED_TEST_EMP_007_PASSWORD,
+ *   SEED_TEST_MGR_001_PASSWORD, SEED_TEST_TL_001_PASSWORD,
+ *   SEED_TEST_TL_002_PASSWORD, SEED_TEST_HR_001_PASSWORD,
+ *   SEED_TEST_HRA_001_PASSWORD, SEED_TEST_SA_001_PASSWORD
+ *                                     — one per TEST-* user, named
+ *                                     SEED_<EMPLOYEECODE>_PASSWORD with
+ *                                     dashes replaced by underscores.
+ * All previously committed seed passwords (including the superAdmin one)
+ * are compromised: rotate every seed account after applying this change
+ * (OWNER ACTION — the seed never rotates anything itself and never rewrites
+ * git history).
+ */
+function requireSeedPassword(envName: string): string {
+  const value = process.env[envName];
+  if (!value) {
+    throw new Error(
+      `SEED CONFIG ERROR: environment variable ${envName} is required to seed demo users. ` +
+        `Set it in backend/.env (local/dev only) and re-run the seed. ` +
+        `The seed never falls back to a default password.`,
+    );
+  }
+  if (value.length < 8) {
+    throw new Error(
+      `SEED CONFIG ERROR: environment variable ${envName} must be at least 8 characters long.`,
+    );
+  }
+  return value;
+}
+
+/**
+ * P0-9b: the project's own leave entitlements, reused from the balances
+ * table this seed has always carried (annual 24, sick 10, emergency 3,
+ * maternityPaternity 90, unpaid 30, study 14, hajj 21, bereavement 5).
+ * No number here is invented — these are the same values the old seed
+ * wrote as daysTotal for the one demo employee. They now seed BOTH the
+ * LeavePolicy rows (annualEntitlement) and every employee's LeaveBalance
+ * (entitledDays / daysTotal), because the old seed did neither: it created
+ * no policies at all and balances for only one user, with entitledDays
+ * left NULL — which the leave service reads as 0 available days.
+ */
+const LEAVE_ENTITLEMENTS: {
+  type: LeaveType;
+  displayNameAr: string;
+  annualEntitlement: number;
+  isPaid: boolean;
+  requiresBalance: boolean;
+}[] = [
+  { type: 'annual', displayNameAr: 'إجازة سنوية', annualEntitlement: 24, isPaid: true, requiresBalance: true },
+  { type: 'sick', displayNameAr: 'إجازة مرضية', annualEntitlement: 10, isPaid: true, requiresBalance: true },
+  { type: 'emergency', displayNameAr: 'إجازة طارئة', annualEntitlement: 3, isPaid: true, requiresBalance: true },
+  { type: 'maternityPaternity', displayNameAr: 'إجازة أمومة/أبوة', annualEntitlement: 90, isPaid: true, requiresBalance: true },
+  { type: 'unpaid', displayNameAr: 'إجازة بدون أجر', annualEntitlement: 30, isPaid: false, requiresBalance: false },
+  { type: 'study', displayNameAr: 'إجازة دراسية', annualEntitlement: 14, isPaid: true, requiresBalance: true },
+  { type: 'hajj', displayNameAr: 'إجازة حج', annualEntitlement: 21, isPaid: true, requiresBalance: true },
+  { type: 'bereavement', displayNameAr: 'إجازة وفاة', annualEntitlement: 5, isPaid: true, requiresBalance: true },
+];
+
+/** Current year in Africa/Cairo — leave balances are per business year. */
+function cairoYear(): number {
+  return Number(
+    new Intl.DateTimeFormat('en-US', {
+      timeZone: 'Africa/Cairo',
+      year: 'numeric',
+    }).format(new Date()),
+  );
+}
+
 async function main() {
+  // Demo / TEST users must never be seeded into production. If a
+  // production database ever needs users, create them through the Admin
+  // module with real credentials instead.
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error(
+      'SEED REFUSED: this seed creates demo users and must never run with NODE_ENV=production.',
+    );
+  }
+
   const saltRounds = 10;
-  const commonPassword = await bcrypt.hash('password123', saltRounds);
+
+  // Read ALL seed passwords up front so a missing variable fails before
+  // any database write.
+  const commonPassword = await bcrypt.hash(
+    requireSeedPassword('SEED_COMMON_PASSWORD'),
+    saltRounds,
+  );
 
   console.log('Seeding database...');
 
   // Seed the 13 required test users
   const requiredUsers = [
-    { employeeCode: 'TEST-EMP-001', name: 'جنى حسن', role: 'employee', department: 'IT', title: 'QA Engineer', passwordRaw: 'HrTest!2026-A9' },
-    { employeeCode: 'TEST-MGR-001', name: 'محمود فوزي', role: 'manager', department: 'الحسابات', title: 'Accounting Manager', passwordRaw: 'HrTest!2026-B7' },
-    { employeeCode: 'TEST-TL-001', name: 'عمر نبيل', role: 'team_lead', department: 'IT', title: 'Engineering Team Lead', passwordRaw: 'HrTest!2026-C3' },
-    { employeeCode: 'TEST-HR-001', name: 'سلمى عادل', role: 'hr', department: 'HR', title: 'HR Operations Specialist', passwordRaw: 'HrTest!2026-D5' },
-    { employeeCode: 'TEST-HRA-001', name: 'داليا مصطفى', role: 'hrAdmin', department: 'HR', title: 'HR Administration Lead', passwordRaw: 'HrTest!2026-E8' },
-    { employeeCode: 'TEST-SA-001', name: 'طارق أمين', role: 'superAdmin', department: 'IT', title: 'System Administrator', passwordRaw: 'HrTest!2026-F4' },
-    { employeeCode: 'TEST-EMP-002', name: 'حسام محمود', role: 'employee', department: 'IT', title: 'Flutter Developer', passwordRaw: 'HrTest!2026-G1' },
-    { employeeCode: 'TEST-EMP-003', name: 'نور شريف', role: 'employee', department: 'IT', title: 'Backend Developer', passwordRaw: 'HrTest!2026-H2' },
-    { employeeCode: 'TEST-TL-002', name: 'أميرة وائل', role: 'team_lead', department: 'الحسابات', title: 'Finance Team Lead', passwordRaw: 'HrTest!2026-I3' },
-    { employeeCode: 'TEST-EMP-004', name: 'يوسف عادل', role: 'employee', department: 'الحسابات', title: 'Senior Accountant', passwordRaw: 'HrTest!2026-J4' },
-    { employeeCode: 'TEST-EMP-005', name: 'مريم هاني', role: 'employee', department: 'الحسابات', title: 'Accounts Payable Accountant', passwordRaw: 'HrTest!2026-K5' },
-    { employeeCode: 'TEST-EMP-006', name: 'ريم أحمد', role: 'employee', department: 'HR', title: 'HR Coordinator', passwordRaw: 'HrTest!2026-L6' },
-    { employeeCode: 'TEST-EMP-007', name: 'خالد سعد', role: 'employee', department: 'HR', title: 'Talent Acquisition Specialist', passwordRaw: 'HrTest!2026-M7' },
+    { employeeCode: 'TEST-EMP-001', name: 'جنى حسن', role: 'employee', department: 'IT', title: 'QA Engineer' },
+    { employeeCode: 'TEST-MGR-001', name: 'محمود فوزي', role: 'manager', department: 'الحسابات', title: 'Accounting Manager' },
+    { employeeCode: 'TEST-TL-001', name: 'عمر نبيل', role: 'team_lead', department: 'IT', title: 'Engineering Team Lead' },
+    { employeeCode: 'TEST-HR-001', name: 'سلمى عادل', role: 'hr', department: 'HR', title: 'HR Operations Specialist' },
+    { employeeCode: 'TEST-HRA-001', name: 'داليا مصطفى', role: 'hrAdmin', department: 'HR', title: 'HR Administration Lead' },
+    { employeeCode: 'TEST-SA-001', name: 'طارق أمين', role: 'superAdmin', department: 'IT', title: 'System Administrator' },
+    { employeeCode: 'TEST-EMP-002', name: 'حسام محمود', role: 'employee', department: 'IT', title: 'Flutter Developer' },
+    { employeeCode: 'TEST-EMP-003', name: 'نور شريف', role: 'employee', department: 'IT', title: 'Backend Developer' },
+    { employeeCode: 'TEST-TL-002', name: 'أميرة وائل', role: 'team_lead', department: 'الحسابات', title: 'Finance Team Lead' },
+    { employeeCode: 'TEST-EMP-004', name: 'يوسف عادل', role: 'employee', department: 'الحسابات', title: 'Senior Accountant' },
+    { employeeCode: 'TEST-EMP-005', name: 'مريم هاني', role: 'employee', department: 'الحسابات', title: 'Accounts Payable Accountant' },
+    { employeeCode: 'TEST-EMP-006', name: 'ريم أحمد', role: 'employee', department: 'HR', title: 'HR Coordinator' },
+    { employeeCode: 'TEST-EMP-007', name: 'خالد سعد', role: 'employee', department: 'HR', title: 'Talent Acquisition Specialist' },
   ];
 
   for (const u of requiredUsers) {
-    const hashedPassword = await bcrypt.hash(u.passwordRaw, saltRounds);
+    const envName = `SEED_${u.employeeCode.replace(/-/g, '_')}_PASSWORD`;
+    const hashedPassword = await bcrypt.hash(
+      requireSeedPassword(envName),
+      saltRounds,
+    );
     const email = `${u.employeeCode.toLowerCase()}@demo.com`;
     await prisma.user.upsert({
       where: { email },
@@ -58,7 +155,7 @@ async function main() {
   // 1. Create Users
   const hrAdmin = await prisma.user.upsert({
     where: { email: 'hr@demo.com' },
-    update: { department: 'HR', title: 'HR Manager' },
+    update: { department: 'HR', title: 'HR Manager', password: commonPassword },
     create: {
       email: 'hr@demo.com',
       password: commonPassword,
@@ -71,7 +168,7 @@ async function main() {
 
   const manager = await prisma.user.upsert({
     where: { email: 'manager@demo.com' },
-    update: { managerId: null, department: 'Engineering', title: 'Engineering Director' },
+    update: { managerId: null, department: 'Engineering', title: 'Engineering Director', password: commonPassword },
     create: {
       email: 'manager@demo.com',
       password: commonPassword,
@@ -85,7 +182,7 @@ async function main() {
 
   const teamLead = await prisma.user.upsert({
     where: { email: 'teamlead@demo.com' },
-    update: { managerId: manager.id, department: 'Engineering', title: 'Team Lead' },
+    update: { managerId: manager.id, department: 'Engineering', title: 'Team Lead', password: commonPassword },
     create: {
       email: 'teamlead@demo.com',
       password: commonPassword,
@@ -99,7 +196,7 @@ async function main() {
 
   const employee1 = await prisma.user.upsert({
     where: { email: 'employee@demo.com' },
-    update: { managerId: teamLead.id, department: 'Engineering', title: 'Frontend Developer' },
+    update: { managerId: teamLead.id, department: 'Engineering', title: 'Frontend Developer', password: commonPassword },
     create: {
       id: 'emp_1',
       email: 'employee@demo.com',
@@ -114,7 +211,7 @@ async function main() {
 
   const employee2 = await prisma.user.upsert({
     where: { email: 'emp2@demo.com' },
-    update: { managerId: teamLead.id, department: 'Engineering', title: 'Backend Developer' },
+    update: { managerId: teamLead.id, department: 'Engineering', title: 'Backend Developer', password: commonPassword },
     create: {
       id: 'emp_2',
       email: 'emp2@demo.com',
@@ -129,7 +226,7 @@ async function main() {
 
   const employee3 = await prisma.user.upsert({
     where: { email: 'emp3@demo.com' },
-    update: { managerId: teamLead.id, department: 'Engineering', title: 'QA Engineer' },
+    update: { managerId: teamLead.id, department: 'Engineering', title: 'QA Engineer', password: commonPassword },
     create: {
       id: 'emp_3',
       email: 'emp3@demo.com',
@@ -144,7 +241,7 @@ async function main() {
 
   const employee4 = await prisma.user.upsert({
     where: { email: 'emp4@demo.com' },
-    update: { managerId: manager.id, department: 'Product', title: 'Product Manager' },
+    update: { managerId: manager.id, department: 'Product', title: 'Product Manager', password: commonPassword },
     create: {
       id: 'emp_4',
       email: 'emp4@demo.com',
@@ -159,7 +256,7 @@ async function main() {
 
   const employee5 = await prisma.user.upsert({
     where: { email: 'emp5@demo.com' },
-    update: { managerId: manager.id, department: 'Product', title: 'UI/UX Designer' },
+    update: { managerId: manager.id, department: 'Product', title: 'UI/UX Designer', password: commonPassword },
     create: {
       id: 'emp_5',
       email: 'emp5@demo.com',
@@ -174,7 +271,7 @@ async function main() {
 
   const employee6 = await prisma.user.upsert({
     where: { email: 'emp6@demo.com' },
-    update: { managerId: hrAdmin.id, department: 'HR', title: 'HR Generalist' },
+    update: { managerId: hrAdmin.id, department: 'HR', title: 'HR Generalist', password: commonPassword },
     create: {
       id: 'emp_6',
       email: 'emp6@demo.com',
@@ -187,27 +284,96 @@ async function main() {
     },
   });
 
-  // 2. Create Leave Balances for employee1
-  const balances = [
-    { type: 'annual', daysUsed: 6, daysTotal: 24 },
-    { type: 'sick', daysUsed: 4, daysTotal: 10 },
-    { type: 'emergency', daysUsed: 1, daysTotal: 3 },
-    { type: 'maternityPaternity', daysUsed: 0, daysTotal: 90 },
-    { type: 'unpaid', daysUsed: 0, daysTotal: 30 },
-    { type: 'study', daysUsed: 0, daysTotal: 14 },
-    { type: 'hajj', daysUsed: 0, daysTotal: 21 },
-    { type: 'bereavement', daysUsed: 0, daysTotal: 5 },
-  ];
-
-  for (const b of balances) {
-    await prisma.leaveBalance.create({
-      data: {
-        userId: employee1.id,
-        type: b.type as any,
-        daysUsed: b.daysUsed,
-        daysTotal: b.daysTotal,
+  // 1b. Leave policies (P0-9b). The old seed created NO LeavePolicy rows,
+  // so applyLeave always failed with POLICY_NOT_FOUND_OR_INACTIVE.
+  for (const p of LEAVE_ENTITLEMENTS) {
+    await prisma.leavePolicy.upsert({
+      where: { type: p.type },
+      update: {
+        displayNameAr: p.displayNameAr,
+        annualEntitlement: p.annualEntitlement,
+        isPaid: p.isPaid,
+        requiresBalance: p.requiresBalance,
+      },
+      create: {
+        type: p.type,
+        displayNameAr: p.displayNameAr,
+        annualEntitlement: p.annualEntitlement,
+        isPaid: p.isPaid,
+        requiresBalance: p.requiresBalance,
+        allowHalfDay: true,
+        minimumNoticeDays: 0,
+        requiresReason: true,
+        isActive: true,
       },
     });
+  }
+
+  // 2. Leave balances for EVERY seeded user (P0-9b). The old seed created
+  // balances for employee1 only, with entitledDays NULL — which the leave
+  // service reads as 0 available days — and no year, so re-seeding
+  // duplicated rows. Every user now gets the policy entitlement as both
+  // entitledDays and daysTotal for the current Cairo business year.
+  // employee1 keeps its legacy used-days demo state (annual 6, sick 4,
+  // emergency 1); everyone else starts at 0 used.
+  const year = cairoYear();
+  const legacyUsedDays: Record<string, number> = {
+    annual: 6,
+    sick: 4,
+    emergency: 1,
+  };
+  // Remove legacy year-less balances first so re-seeding is idempotent.
+  await prisma.leaveBalance.deleteMany({ where: { year: null } });
+
+  const seededUsers: { id: string }[] = [
+    employee1,
+    employee2,
+    employee3,
+    employee4,
+    employee5,
+    employee6,
+    hrAdmin,
+    manager,
+    teamLead,
+  ];
+  for (const u of requiredUsers) {
+    const seeded = await prisma.user.findUnique({
+      where: { email: `${u.employeeCode.toLowerCase()}@demo.com` },
+      select: { id: true },
+    });
+    if (seeded) seededUsers.push(seeded);
+  }
+
+  for (const seededUser of seededUsers) {
+    for (const p of LEAVE_ENTITLEMENTS) {
+      const used = seededUser.id === employee1.id ? (legacyUsedDays[p.type] ?? 0) : 0;
+      await prisma.leaveBalance.upsert({
+        where: {
+          LeaveBalance_userId_type_year_key: {
+            userId: seededUser.id,
+            type: p.type,
+            year,
+          },
+        },
+        update: {
+          entitledDays: p.annualEntitlement,
+          daysTotal: p.annualEntitlement,
+          daysUsed: used,
+          usedDays: used,
+        },
+        create: {
+          userId: seededUser.id,
+          type: p.type,
+          year,
+          entitledDays: p.annualEntitlement,
+          daysTotal: p.annualEntitlement,
+          daysUsed: used,
+          usedDays: used,
+          reservedDays: 0,
+          adjustmentDays: 0,
+        },
+      });
+    }
   }
 
   // 3. Create Leave Requests
